@@ -1,7 +1,7 @@
 # Canonical Financial Planning Engine Specification
 ### Canadian Retirement, Tax & Decumulation Engine — **v1.2 FINAL (implementation specification)**
 
-> **Document revision — v1.2 FINAL + Errata 1–5.** Erratum 1 (bridge benefits) · Erratum 2 (opening-year room semantics) · Erratum 3 (spousal-RRSP scope) · Erratum 4 (Saskatchewan scope + component-level rule status) · Erratum 5 (transferee pension credit). Synced to the Lovable project 2026-08-21. **If you are implementing from this document, confirm it contains "Erratum 4" and "§13.2a" — an older copy will misdirect Batch 0C.**
+> **Document revision — v1.2 FINAL + Errata 1–6.** Erratum 1 (bridge benefits) · Erratum 2 (opening-year room semantics) · Erratum 3 (spousal-RRSP scope) · Erratum 4 (Saskatchewan scope + component-level rule status) · Erratum 5 (transferee pension credit) · Erratum 6 (CPP survivor age rule after 2018). Synced to the Lovable project 2026-08-21. **If you are implementing from this document, confirm it contains "Erratum 4" and "§13.2a" — an older copy will misdirect Batch 0C.**
 
 **Status: FINAL.** This document supersedes v1.0 and v1.1 and is the specification handed to the development team. No further audit round is recommended; the open items below are *implementation* work, not further investigation.
 
@@ -23,6 +23,7 @@
 |---|---|
 | v1.0 | Initial audit + specification. |
 | v1.1 | Corrected the pension-splitting **double-50% cap** (search reached only 25% of eligible pension) to **[C]**; stated province-table coverage precisely (ON/BC/AB/CUSTOM only; other keys **throw**); added Appendix B second-pass verification of every `[ok]`. |
+| **v1.2 FINAL + Erratum 6 (CPP survivor age rule after 2018)** | Narrow §4.4 correction, verified against the Canada Pension Plan and approved by the owner on 2026-12-01. No other methodology change. v1.2 as issued stated the survivor age rule that applied before 2019: no pension under 35, and a 1/120-per-month reduction for ages 35–44. For any month **after December 2018** the Act has no age exclusion and no age reduction for a survivor under 65 (**s.44(1)(d)(ii)** and **s.58(1)(a.1)**, enacted by S.C. 2018, c. 12, ss. 372 and 383). The engine now applies the old rule only for a payable year of 2018 or earlier, behind `CPP_SURVIVOR_LEGACY_AGE_RULE_LAST_YEAR`. **Scope is s.58(1) only.** The combined retirement-plus-survivor calculation under **s.58(2)** is unchanged and remains **OPEN [C]** (§13.2a). No golden anchor moved, because no protected fixture has a survivor under 45. See §4.4. |
 | **v1.2 FINAL + Erratum 5 (transferee pension credit)** | Batch 0A correction, verified against CRA. A single scalar `pensionEligible` cannot express the receiving spouse's independent age test, so a transferee was earning the $2,000 credit on split RRIF income regardless of their own age. `pensionEligible` splits into `pensionEligibleAnyAge` and `pensionEligible65Plus`; the transferee's credit applies their own age test. Implemented 2026-08-21; the couple golden anchor did **not** move, because in that fixture the transferor's any-age RPP pension already exceeds the pension amount the transferee can absorb — a cap result, not evidence that the correction is inert. See §1.5 Erratum 5. |
 | **v1.2 FINAL + Erratum 4 (SK scope + status granularity)** | Batch 0C scope consistency only, no methodology change. **4A — Option A adopted:** Saskatchewan stays **`UNSUPPORTED`**; `PRRIF` is built for Manitoba, no SK behaviour is implemented, and the MB/SK PRRIF test is split. **4B — status is component-level**, gated at the point of use (resolves Quebec's mixed verified/approximate rules). See §13.2a and the corrected Batch 0C rows. |
 | **v1.2 FINAL + Erratum 3 (spousal-RRSP scope)** | Scope consistency only, no methodology change. §2.7 defers spousal RRSPs while §2.6/Batch 0B required a younger-spouse contribution test — irreconcilable. **Ruled Option A: spousal RRSPs are fully deferred.** Batch 0B models only `contributor === owner`; post-71 room accrues but stays dormant with a disclosure. See §2.6 item 4 and the corrected year-71 tests. |
@@ -708,14 +709,14 @@ Three distinct statements, which v1.1 wrongly collapsed into one `[ok]`:
 
 - **Goal:** The survivor's CPP benefit on the first death.
 - **Correct methodology (both engines implement it):** based on the **deceased's calculated retirement pension at 65** (not their reduced/enhanced actual amount):
-  - survivor **65+** → **60%** of it;
-  - survivor **45–64** → **flat-rate portion + 37.5%** of it;
-  - survivor **35–44** → same, reduced 1/120 per month under 45;
-  - under 35 (no child/disability) → none;
+  - survivor **65+** → **60%** of it (s.58(1)(b));
+  - survivor **under 65**, payable **after December 2018** → **flat-rate portion + 37.5%** of it. Age alone has no exclusion and no reduction (s.44(1)(d)(ii), s.58(1)(a.1)). Every year of the engine's 2026-forward projection falls under this rule;
+  - **historical rule, payable before January 2019 only** (s.44(1)(d)(i), s.58(1)(a)), with no dependent children and no disability: under 35 → none; 35–44 → reduced 1/120 per month under 45. The engine keeps this rule behind `CPP_SURVIVOR_LEGACY_AGE_RULE_LAST_YEAR = 2018` and an explicit `payableYear`. Known legacy approximation: the statute measures age at the contributor's death, but the engine uses the survivor's age in the payable year;
   - then capped at the **survivor maximum**, then at the **combined** survivor-plus-own maximum ($1,531.56/mo in 2026).
+- **Scope: the age rule above is s.58(1) only (Erratum 6).** s.58(1) sets the amount for a survivor to whom **no retirement pension is payable**. Where the survivor also receives a retirement pension, **s.58(2)** governs the combined amount, and s.58(2) is not split at the 2019 date. The engine's `cppCombinedMax − ownCpp` ceiling is an **APPROXIMATE** placeholder for s.58(2), not an implementation of it. That calculation is **outstanding: OPEN [C]** (see "CPP combined retirement + survivor rule", §13.2a). Erratum 6 does not change, verify or close it.
 - **This is more correct than most consumer tools** and should be preserved verbatim. Verified 2026 amounts: flat-rate $238.17/mo, max survivor under-65 $803.54/mo, 65+ $904.59/mo, combined $1,531.56/mo, death benefit $2,500.
 - **Subtle caveat [A]:** the "deceased's calculated pension at 65" is approximated by the **entered age-65 amount inflated** — correct given the input model. The combined-max interaction with the survivor's *own* enhanced/deferred pension is approximate.
-- **Tests (already in the Lovable suite — keep):** 60% at 65+; flat+37.5% at 45–64; 1/120 reduction 35–44; zero under 35; combined-max cap binds for a survivor with a large own pension; $2,500 death benefit once.
+- **Tests:** 60% at 65+; flat + 37.5% for every under-65 age at a post-2018 payable year (ages 20–64); 1/120 reduction 35–44 and zero under 35 **only for a payable year ≤ 2018**; a full projection in which a survivor under 35 receives the untapered pension; combined-max cap binds for a survivor with a large own pension; $2,500 death benefit once.
 
 ## 4.5 CPP optimization methodology [replace the heuristic — §9]
 
@@ -1264,7 +1265,7 @@ Sources consulted directly while producing v1.0–v1.2 (tier 1/2 unless noted):
 | **Nova Scotia** locked-in — 50% one-time unlocking at 55 from a **Schedule 4A LIF**, no second chance, application invalid after **60 days** | Nova Scotia Department of Finance, Form 20 | Aug 2026 |
 | **British Columbia** locked-in — BC legislation does **not** allow the 50% one-time unlocking provision (a verified absence, not an unchecked zero); four permitted circumstances; thresholds 20% YMPE under 65, 40% YMPE at 65+ | BCFSA, Unlocking pension funds | Aug 2026 |
 | **New Brunswick** locked-in — the one-time entitlement is the **lesser of** three times the annual amount or **25% of the LIF balance**, from a LIF, to a RRIF, with no stated age condition; our former flat 25%-at-55-to-an-RRSP record overstated it and was **withdrawn to UNSUPPORTED** | FCNB, Pension Transfers and Withdrawals | Aug 2026 |
-| 2026 CPP/OAS amounts and CPP survivor rules (60% at 65+; flat-rate + 37.5% at 45–64; 1/120 reduction 35–44; survivor and combined maximums; $2,500 death benefit) | ESDC quarterly benefit tables (carried in both codebases; re-checked in v1.0) | Aug 2026 |
+| 2026 CPP/OAS amounts and CPP survivor rules (60% at 65+; flat-rate + 37.5% under 65 for post-2018 payable months, s.44(1)(d)(ii)/s.58(1)(a.1); pre-2019 1/120 reduction 35–44 and under-35 exclusion retained for historical payable years only; survivor and combined maximums; $2,500 death benefit) | ESDC quarterly benefit tables (carried in both codebases; re-checked in v1.0) | Aug 2026 |
 
 **Everything not listed above or in §13.3a is CONST-UNVERIFIED for the purposes of this document.** The *mechanisms* are verified; those remaining *numbers* are inherited from the codebases' own comments. Reconciling each to a tier-1/2 source with a `verifiedDate` is Phase 0/Phase 2 work and a launch blocker (§11.4).
 
@@ -1348,7 +1349,7 @@ The same page independently re-confirms **`oasThreshold` 95,323**, already confi
 - ~~**Provincial dividend tax credits**~~ — **struck 2026-08-21.** ON 10% (Ontario.ca, updated 2026-04-27), BC 12% (BC basic personal income tax credits, 2026 table), AB 8.12% (Alberta PITA s.21 as amended by Bill 35, 2021 and later years). All three match the live values.
 - **FSRA Ontario LIF maximum table digits** (`ON_LIF_MAX`, ages 50–89) — the fifty individual percentages, per the partial finding above.
 
-**CPP combined retirement + survivor rule — VERIFIED value, UNSUPPORTED/APPROXIMATE rule (§13.2a).** `cppCombinedMax` = $1,531.56/month ($18,378.72/year), ESDC's published "Combined survivor's and retirement pension (at age 65)" maximum — the **constant is VERIFIED, `verifiedDate: 2026-08-21`**. The **application rule** in `cppSurvivorBenefit` is **APPROXIMATE — a legacy shortcut retained only as a conservative placeholder**, and is **not a candidate for VERIFIED**.
+**CPP combined retirement + survivor rule — VERIFIED value, UNSUPPORTED/APPROXIMATE rule (§13.2a).** `cppCombinedMax` = $1,531.56/month ($18,378.72/year), ESDC's published "Combined survivor's and retirement pension (at age 65)" maximum — the **constant is VERIFIED, `verifiedDate: 2026-08-21`**. The **application rule** in `cppSurvivorBenefit` is **APPROXIMATE — a legacy shortcut retained only as a conservative placeholder**, and is **not a candidate for VERIFIED**. **Erratum 6 (2026-12-01) did not touch this rule:** it corrected only the s.58(1) age rule in §4.4, which applies to a survivor with no retirement pension of their own.
 
 Primary authority, established by independent overnight review on 2026-08-21: **Canada Pension Plan, R.S.C. 1985, c. C-8, s. 58(2)** (<https://laws-lois.justice.gc.ca/eng/acts/C-8/section-58.html>), read with s. 46. Two consequences:
 

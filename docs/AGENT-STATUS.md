@@ -4,13 +4,23 @@ Maintained by whichever agent finds an issue. Purpose: ChatGPT, Claude and Lovab
 can all see current blockers without Jeff relaying them. Update the entry until it is
 resolved, then move it to **Resolved**.
 
-**Last updated:** Ontario surtax before dividend tax credit (issue #79) · 2026-11-25
+**Last updated:** CPP survivor age rule after 2018 (issue #78, spec Erratum 6) · 2026-12-01
 
 **Current anchors (of record): 203,811 / 406,524 / 1,759,813**, plus the
 frozen-bracket single-filer variant at **282,373**, the Manitoba locked-in
 golden at **113,283** (terminal portfolio **131,458**) and the survivor golden
 at **274,815**. The survivor golden never moved in either E2 stage and is the
 no-movement control.
+
+**CPP survivor age rule after 2018 is APPROVED** (Jeff, 2026-12-01; spec
+Erratum 6, §4.4). For a payable year after 2018, `cppSurvivorBenefit` no longer
+excludes a survivor under 35 or reduces the pension for ages 35–44 (Canada
+Pension Plan s.44(1)(d)(ii), s.58(1)(a.1)). The pre-2019 rule is kept behind
+`CPP_SURVIVOR_LEGACY_AGE_RULE_LAST_YEAR = 2018`. **No anchor moved**: all seven
+protected totals and every yearly row of the protected plans are unchanged,
+because no protected fixture has a survivor under 45. This is the s.58(1) rule
+only. The combined retirement + survivor rule under s.58(2) is **still OPEN
+[C]** (entry below) and was not changed.
 
 **Ontario surtax-before-DTC anchor movements are APPROVED** (Jeff, 2026-11-25,
 decision recorded on PR #85). `computeTax` now computes the Ontario surtax
@@ -279,6 +289,12 @@ implemented, that test is the thing that fails and points here.
 **calculated** age-65 pension rather than what they received, the 60% / flat+37.5% splits,
 the 1/120 reduction for ages 35–44 (90% at 44, 50% at 40, 0% at 35), and both survivor
 maximums.
+
+**Correction, 2026-12-01 (spec Erratum 6):** the 1/120 reduction and the under-35
+exclusion listed above are the pre-2019 rule. They were confirmed against the code, not
+against the Act as amended. Since the 2026-12-01 fix they apply only to a payable year of
+2018 or earlier, and a projection never reaches them. The s.58(2) item this entry tracks
+is unaffected and stays open.
 
 ---
 

@@ -823,3 +823,42 @@ in the same commit: F0-1 (`phase0-freeze.test.ts`), P0G-11, V2-10, CPP5-9, the
 `engine.test.ts` default-plan check, the two `room.test.ts` goldens and the
 `projection-integrity.test.ts` section 12 frozen-bracket check. No other
 assertion changed.
+
+## CPP survivor age rule after 2018 (issue #78, spec Erratum 6), approved 2026-12-01
+
+- `cppSurvivorBenefit` (`src/lib/planning/benefits.ts`) takes a `payableYear`
+  (default `ty.year`). The under-35 exclusion and the 1/120-per-month reduction
+  for ages 35–44 now apply only when `payableYear <= 2018`
+  (`CPP_SURVIVOR_LEGACY_AGE_RULE_LAST_YEAR`). `projection.ts` passes the
+  projection calendar year, so every projected year uses the post-2018 rule:
+  flat rate plus 37.5% for any survivor under 65.
+- Basis: Canada Pension Plan s.44(1)(d)(ii) and s.58(1)(a.1), enacted by the
+  Budget Implementation Act, 2018, No. 1 (S.C. 2018, c. 12, ss. 372 and 383).
+  The boundary is the month of payment, not the date of death. Read on
+  2026-11-13 and re-read independently on 2026-11-25 (Justice Laws
+  consolidation current to 2026-10-29).
+- Specification: §4.4 amended as Erratum 6 in the same commit, with the
+  source-table row and the tests line. The amendment covers s.58(1) only.
+- Not changed: the 60% rule at 65 and over, the survivor maximums, and the
+  combined-benefit ceiling. The s.58(2) combined retirement + survivor
+  calculation is still OPEN [C].
+- Owner decision (Jeff, 2026-12-01): methodology approved and the specification
+  amendment approved for the canonical specification.
+
+Evidence, measured on main `18781ce` before and after this change:
+
+- All seven protected anchors are bit-identical, and every field of all 206
+  yearly rows across the protected runs is unchanged. No re-baseline. Only the
+  survivor fixture models a death, and that survivor is 76.
+- Survivor function compared on 8,424 cases: all 5,508 cases at age 45 and over
+  are identical at every level of the survivor's own CPP; 1,899 cases at ages
+  18–44 changed, none downward, and each now equals the same case at age 50.
+- Example, 2026 dollars, deceased's age-65 CPP of 9,000 and no CPP of the
+  survivor's own: age 35 or under 0 -> 6,233.04; age 40 3,116.52 -> 6,233.04;
+  age 44 5,609.74 -> 6,233.04; ages 45 to 64 unchanged at 6,233.04.
+
+Tests: `benefits.test.ts` and `engine.test.ts` (post-2018 invariants and the
+2018/2019 boundary), `cpp-survivor-post2018.contract.test.ts` and
+`cpp-survivor-young-couple.projection.test.ts`. Forcing the old rule for every
+year fails 22 of them. The historical note in the E1 entry above ("a survivor
+under 35, zero by statute") describes the rule as it was coded then.
