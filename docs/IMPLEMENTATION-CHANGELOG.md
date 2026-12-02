@@ -862,3 +862,58 @@ Tests: `benefits.test.ts` and `engine.test.ts` (post-2018 invariants and the
 `cpp-survivor-young-couple.projection.test.ts`. Forcing the old rule for every
 year fails 22 of them. The historical note in the E1 entry above ("a survivor
 under 35, zero by statute") describes the rule as it was coded then.
+
+## CPP s.58(2) supported component calculation (issue #98, spec Amendment CPP-5), ratified 2026-12-02
+
+- `cppCombinedSurvivorPension` and the production adapter
+  `cppS58SurvivorForYear` (`src/lib/planning/benefits.ts`) compute the
+  survivor's pension component by component under Canada Pension Plan
+  s.58(2)(c) (65 and over) and s.58(2)(a) (under 65), read with s.46(1),
+  s.45(2) and the s.42(1) Maximum Pensionable Earnings Average. `projection()`
+  uses the result only when both spouses carry an explicit
+  `PersonInput.cppComponents` record and the case is supported.
+- Every other case runs the legacy `cppSurvivorBenefit` calculation exactly as
+  before and reports a named reason on `row.cppSurvivorS58`: a missing, invalid
+  or inconsistent record, an own pension not yet payable, an own pension
+  started before 65 (s.46(5)), QC (QPP), a ceiling year before published rules
+  data, s.58(2)(b) or (d), and negative ceiling room.
+- Rules data (`src/lib/planning/taxYears.ts`, additions only): published YMPE
+  2022 to 2027 (CRA; 2027 is 76,700) and `cppMpea()`. 2026 MPEA 69,180, 2027
+  MPEA 71,540 (annual base ceiling 17,885). A YMPE that has not been published
+  is projected at the plan inflation rate before the five values are averaged;
+  a published figure always takes precedence.
+- Every component result carries its limitations (international agreement not
+  assessed, post-retirement disability benefit not modelled, future values
+  projected at plan inflation), reported on the row with the year.
+- Status: `cpp.survivorS58Components` is **APPROXIMATE** and
+  `cpp.survivorS58Fallback` is **UNSUPPORTED**; both block advice and automatic
+  selection. No existing registry entry changed. Ratification does not lift
+  either gate.
+- Specification: §4.4 amended, two rules-data records added to §13.2 and three
+  source rows to §13.3, as set out in
+  `docs/PROPOSAL-CPP-5-S58-2-SPEC-AMENDMENT.md`, with the revision-history row
+  "Amendment CPP-5", in the same commit.
+- Owner decision (Jeff, 2026-12-02): supported calculation and specification
+  amendment ratified, with the 2027 YMPE added, plan inflation accepted as a
+  disclosed planning approximation, unsupported circumstances stated as
+  limitations, and APPROXIMATE status and every advice gate preserved.
+
+Not changed, and still open:
+
+- All seven protected anchors, every golden anchor and every VERIFIED flag. A
+  plan without component records produces the same projection as before.
+- **CPP-5 stays OPEN [C]** for the legacy rule, which still governs every plan
+  without component records. This entry completes the supported calculation,
+  not the CPP survivor methodology.
+- Remaining statutory coverage gaps (s.46(5), s.58(2)(b) and (d), negative
+  ceiling room, ceiling years before 2026, statutory payment rounding, and a
+  confirmed numeric case for VERIFIED): issue #125.
+- User-facing inputs and the `draft.ts` pass-through: issue #124. Until that
+  lands, no application screen collects the component records.
+
+Tests: `cpp-s58-2.test.ts` (F1 to F5, the under-65 binding-ceiling fixtures and
+the fractional-cent fixtures, each derived by hand from the statute) and
+`cpp-s58-2.projection.test.ts` (deferrer, start in the year of death, binding
+ceiling, crossing 65, every fallback including the early starter, indexed
+and indexation-off modes, and unchanged plans without the record). Evidence:
+`docs/CPP-5-S58-2-IMPLEMENTATION-EVIDENCE.md`.
