@@ -13,6 +13,8 @@
 import type {
   AccountInput,
   AccountType,
+  BridgeInput,
+  BridgeSourceClass,
   ExpenseInput,
   HardAssetInput,
   LiabilityInput,
@@ -32,7 +34,66 @@ import { getProvince, getTaxYear, LATEST_TAX_YEAR } from "./taxYears";
 type Unanswered<T> = { [K in keyof T]: T[K] | null };
 
 export type BenefitDraft = { amt: number | null; age: number | null };
-export type BridgeDraft = { amt: number | null; end: number | null };
+export type BridgeDraft = {
+  amt: number | null;
+  end: number | null;
+  /**
+   * Source classification answered in intake. Absent/null means unanswered,
+   * which the engine treats as a temporary RPP bridge (not credit-eligible).
+   */
+  sourceClass?: BridgeSourceClass | null;
+  /**
+   * Explicit affirmation that the stream is an RPP lifetime retirement
+   * benefit. Never inferred; only meaningful when sourceClass is RPP_LIFETIME.
+   */
+  eligibleAffirmed?: boolean;
+};
+
+/** Source classes offered in intake, in display order. */
+export const BRIDGE_SOURCE_CLASSES: { value: BridgeSourceClass; label: string }[] = [
+  { value: "RPP_BRIDGE", label: "Registered pension plan bridge (temporary, to 65)" },
+  { value: "RPP_LIFETIME", label: "Registered pension plan lifetime retirement benefit" },
+  { value: "RCA", label: "Retirement compensation arrangement (RCA)" },
+  { value: "SERP", label: "Supplementary executive retirement plan (SERP)" },
+  { value: "NONREG", label: "Non-registered employer supplement" },
+  { value: "OTHER", label: "Other / not sure" },
+];
+
+/**
+ * Change the source class of a bridge draft. Affirmation is only permitted
+ * for an RPP lifetime retirement benefit, so moving to any other class
+ * clears it; moving TO RPP_LIFETIME never sets it — the client must tick it.
+ */
+export function withBridgeSourceClass(b: BridgeDraft, sourceClass: BridgeSourceClass): BridgeDraft {
+  return {
+    ...b,
+    sourceClass,
+    eligibleAffirmed: sourceClass === "RPP_LIFETIME" ? b.eligibleAffirmed === true : false,
+  };
+}
+
+/**
+ * Set the affirmation. Ignored (forced false) unless the stream is classified
+ * as an RPP lifetime retirement benefit.
+ */
+export function withBridgeAffirmation(b: BridgeDraft, affirmed: boolean): BridgeDraft {
+  return { ...b, eligibleAffirmed: b.sourceClass === "RPP_LIFETIME" && affirmed === true };
+}
+
+/**
+ * Engine bridge input from a draft. Plans that never answered the source
+ * question normalize exactly as before (no sourceClass / eligibleAffirmed
+ * keys), which the engine reads as a temporary, non-eligible bridge.
+ */
+export function normalizeBridge(b: BridgeDraft): BridgeInput {
+  const base: BridgeInput = { amt: num(b.amt, 0), end: num(b.end, 65) };
+  if (!b.sourceClass) return base;
+  return {
+    ...base,
+    sourceClass: b.sourceClass,
+    eligibleAffirmed: b.sourceClass === "RPP_LIFETIME" && b.eligibleAffirmed === true,
+  };
+}
 
 export interface PersonDraft {
   id: PersonKey;
@@ -133,7 +194,7 @@ function normalizePerson(p: PersonDraft): PersonInput {
     cpp: { amt: num(p.cpp.amt, 0), age: num(p.cpp.age, 65) },
     oas: { amt: num(p.oas.amt, 0), age: num(p.oas.age, 65) },
     pen: { amt: num(p.pen.amt, 0), age: num(p.pen.age, 65) },
-    bridge: { amt: num(p.bridge.amt, 0), end: num(p.bridge.end, 65) },
+    bridge: normalizeBridge(p.bridge),
     ...(p.gender ? { gender: p.gender } : {}),
     tfsaRoom: p.tfsaRoom,
     rrspRoom: p.rrspRoom,

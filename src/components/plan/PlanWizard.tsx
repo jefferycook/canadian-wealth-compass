@@ -3,6 +3,8 @@ import { Calculator, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Label } from "@/components/ui/label";
 import {
   Collapsible,
   CollapsibleContent,
@@ -21,14 +23,20 @@ import { annualFromMonthly } from "@/lib/planning/units";
 import { ageFromDob, effectiveCurrentAge } from "@/lib/planning/ages";
 import { BenefitEstimator } from "@/components/plan/BenefitEstimator";
 import { monthlyMortgagePayment } from "@/lib/planning/estimates";
-import type { PersonDraft, PlanDraft } from "@/lib/planning/draft";
-import { accountTypeLabel } from "@/lib/planning/draft";
+import type { BridgeDraft, PersonDraft, PlanDraft } from "@/lib/planning/draft";
+import {
+  BRIDGE_SOURCE_CLASSES,
+  accountTypeLabel,
+  withBridgeAffirmation,
+  withBridgeSourceClass,
+} from "@/lib/planning/draft";
 import { RETURN_PRESETS, emptyPerson } from "@/lib/planning/defaults";
 import { getProvince, getTaxYear, provinceKeys } from "@/lib/planning/taxYears";
 import { UNLOCK_RULES, recordStatus, tryUnlockRule } from "@/lib/planning/registered";
 import type {
   AccountInput,
   AccountType,
+  BridgeSourceClass,
   HardAssetInput,
   JurisdictionKey,
   LiabilityInput,
@@ -55,6 +63,59 @@ export const WIZARD_STEPS = [
 ] as const;
 
 export type WizardStepKey = (typeof WIZARD_STEPS)[number]["key"];
+
+/** Disclosure shown with the bridge source-class question. */
+export const BRIDGE_AFFIRMATION_DISCLOSURE =
+  "CRA treats bridging benefits as temporary benefits, distinct from RPP lifetime retirement benefits. " +
+  "Only tick the box if your pension plan confirms this payment is a lifetime retirement benefit from a " +
+  "registered pension plan. Affirming incorrectly overstates the pension income credit and pension " +
+  "income splitting room. Left unticked, the plan conservatively treats this payment as a temporary " +
+  "bridge that is fully taxable but not eligible for the pension income credit or splitting.";
+
+/**
+ * Source-class question and eligibility affirmation for a bridge-style
+ * benefit. The affirmation checkbox is enabled only for an RPP lifetime
+ * retirement benefit and is never pre-ticked.
+ */
+export function BridgeSourceFields({
+  idPrefix,
+  bridge,
+  onChange,
+}: {
+  idPrefix: string;
+  bridge: BridgeDraft;
+  onChange: (b: BridgeDraft) => void;
+}) {
+  const canAffirm = bridge.sourceClass === "RPP_LIFETIME";
+  const affirmId = `${idPrefix}-affirm`;
+  return (
+    <div className="space-y-3 sm:col-span-2" data-testid="bridge-source-fields">
+      <SelectField<BridgeSourceClass>
+        label="What kind of payment is the bridge benefit?"
+        hint="Check your pension statement. If unsure, choose “Other / not sure”."
+        value={bridge.sourceClass ?? null}
+        onChange={(v) => onChange(withBridgeSourceClass(bridge, v))}
+        options={BRIDGE_SOURCE_CLASSES}
+        placeholder="Select a source…"
+      />
+      <div className="flex items-start gap-2">
+        <Checkbox
+          id={affirmId}
+          checked={canAffirm && bridge.eligibleAffirmed === true}
+          disabled={!canAffirm}
+          onCheckedChange={(c) => onChange(withBridgeAffirmation(bridge, c === true))}
+        />
+        <Label htmlFor={affirmId} className="text-sm font-normal leading-snug">
+          I confirm this payment is a lifetime retirement benefit from a registered pension plan
+          (eligible for the pension income credit and pension splitting).
+        </Label>
+      </div>
+      <p className="text-xs text-muted-foreground" data-testid="bridge-affirmation-disclosure">
+        {BRIDGE_AFFIRMATION_DISCLOSURE}
+      </p>
+    </div>
+  );
+}
 
 const YEAR = getTaxYear(new Date().getFullYear());
 
@@ -340,6 +401,13 @@ function IncomeStep({ draft, onChange }: StepProps) {
               onChange={(v) =>
                 onChange(patchPerson(draft, i, { bridge: { ...p.bridge, end: v } }))
               }
+            />
+          ) : null}
+          {p.bridge.amt ? (
+            <BridgeSourceFields
+              idPrefix={`bridge-${p.id}`}
+              bridge={p.bridge}
+              onChange={(b) => onChange(patchPerson(draft, i, { bridge: b }))}
             />
           ) : null}
 
