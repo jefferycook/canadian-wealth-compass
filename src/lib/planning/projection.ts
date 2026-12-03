@@ -18,7 +18,7 @@
  *   9. Solve for the discretionary draw that meets the after-tax spending target
  */
 
-import { cppFactor, cppSurvivorBenefit, oasFactor } from "./benefits";
+import { cppFactor, cppS58SurvivorForYear, cppSurvivorBenefit, oasFactor } from "./benefits";
 import {
   lifMaximumFor,
   maxUnlockPctAtAge,
@@ -92,6 +92,7 @@ import type {
 
   AccountInput,
   AccountType,
+  CppSurvivorS58RowEntry,
   IncomeComponents,
 
   PersonInput,
@@ -570,6 +571,14 @@ export function projection(
      * including when the result is exactly zero. A zero is a result.
      */
     let survivorRuleEngagedThisRow = false;
+    /**
+     * CPP-5 (issue #98): per-survivor s.58(2) outcome. Populated only when a
+     * spouse supplied a CPP component record; a plan without one leaves it
+     * empty and the row carries no `cppSurvivorS58` key at all.
+     */
+    const s58Entries: CppSurvivorS58RowEntry[] = [];
+    let s58ComponentPathThisRow = false;
+    let s58FallbackThisRow = false;
 
     /* --- 3. Raw per-person guaranteed income, as if alive --- */
     const raw = people.map((p, i) => {
@@ -666,6 +675,24 @@ export function projection(
         const j = (i + 1) % 2;
         if (!alive[j]) {
           if (cppSurvEligible) {
+            // CPP-5 (issue #98): the component-level s.58(2) path is tried
+            // ONLY when a spouse supplied an explicit component record. In
+            // every other case, and whenever it declines a case, the legacy
+            // calculation below runs exactly as before.
+            const s58 =
+              people[i]!.cppComponents != null || people[j]!.cppComponents != null
+                ? cppS58SurvivorForYear({
+                    survivor: people[i]!,
+                    deceased: people[j]!,
+                    survivorAge: ages[i]!,
+                    payableYear: yr,
+                    qualificationYear: yr - off + (people[j]!.deathAge - people[j]!.curAge),
+                    infFac,
+                    inflation: infl,
+                    provinceKey,
+                    ty: tyY,
+                  })
+                : null;
             const surv = cppSurvivorBenefit(
               raw[j]!.base65,
               ages[i]!,
@@ -674,13 +701,39 @@ export function projection(
               tyY,
               yr,
             );
-            // The s.58 calculation participated whenever the deceased has a
-            // retirement pension entitlement — `cppSurvivorBenefit` returns
-            // early only when `base65 <= 0`. A zero RESULT is still a result
-            // produced by the approximate reduction, so it must engage
-            // VALID-1. Do not gate engagement on `surv > 0`.
-            if (raw[j]!.base65 > 0) survivorRuleEngagedThisRow = true;
-            if (surv > 0) cppInc += surv;
+            if (s58?.status === "computed") {
+              s58ComponentPathThisRow = true;
+              s58Entries.push({
+                personIndex: i,
+                path: "s58(2)-components",
+                branch: s58.branch,
+                annualSurvivorPension: s58.annualSurvivorPension,
+                legacyAnnualSurvivorPension: surv,
+                annualBaseCeiling: s58.annualBaseCeiling,
+                baseCeilingYear: s58.baseCeilingYear,
+                ledger: s58.ledger,
+                limitations: s58.limitations,
+              });
+              if (s58.annualSurvivorPension > 0) cppInc += s58.annualSurvivorPension;
+            } else {
+              if (s58) {
+                s58FallbackThisRow = true;
+                s58Entries.push({
+                  personIndex: i,
+                  path: "legacy-fallback",
+                  reasonCode: s58.code,
+                  reason: s58.reason,
+                  legacyAnnualSurvivorPension: surv,
+                });
+              }
+              // The s.58 calculation participated whenever the deceased has a
+              // retirement pension entitlement: `cppSurvivorBenefit` returns
+              // early only when `base65 <= 0`. A zero RESULT is still a result
+              // produced by the approximate reduction, so it must engage
+              // VALID-1. Do not gate engagement on `surv > 0`.
+              if (raw[j]!.base65 > 0) survivorRuleEngagedThisRow = true;
+              if (surv > 0) cppInc += surv;
+            }
           }
           penInc += inputs.survivorPct * raw[j]!.rawPen;
         }
@@ -1439,6 +1492,8 @@ export function projection(
 
     /* --- VALID-1: this row's own validity, then forward propagation --- */
     if (survivorRuleEngagedThisRow) rowComponentTracker.engageGroup("cppSurvivor");
+    if (s58ComponentPathThisRow) rowComponentTracker.engage("cpp.survivorS58Components");
+    if (s58FallbackThisRow) rowComponentTracker.engage("cpp.survivorS58Fallback");
     if (rrifAmbiguousThisRow) {
       rowComponentTracker.engage("rrif.establishmentYearAmbiguousStart");
     }
@@ -1515,6 +1570,7 @@ export function projection(
       fundingShortfall: shortfall > 1,
       portfolioEmpty: totalPortfolio <= 1,
       portfolioExhausted: totalPortfolio <= 1 && everHadPortfolio,
+      ...(s58Entries.length > 0 ? { cppSurvivorS58: s58Entries } : {}),
     });
     if (totalPortfolio > 1) everHadPortfolio = true;
   }

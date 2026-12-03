@@ -283,6 +283,75 @@ const TAX_YEARS: Record<number, TaxYear> = {
   2026: TAX_2026,
 };
 
+/**
+ * CPP-5 (issue #98): published Year's Maximum Pensionable Earnings (YMPE),
+ * CPP Act s.18. Additions only; used solely to derive the Maximum Pensionable
+ * Earnings Average for the s.58(2) base-portion ceiling.
+ *
+ * Source: Canada Revenue Agency, "CPP contribution rates, maximums and
+ * exemptions" (canada.ca, page details dated 2026-11-09, read 2026-12-02),
+ * column "Maximum annual pensionable earnings": 2022 $64,900; 2023 $66,600;
+ * 2024 $68,500; 2025 $71,300; 2026 $74,600; 2027 $76,700. A published value
+ * always takes precedence over a projected one.
+ */
+export const CPP_YMPE_PUBLISHED: Readonly<Record<number, number>> = {
+  2022: 64900,
+  2023: 66600,
+  2024: 68500,
+  2025: 71300,
+  2026: 74600,
+  2027: 76700,
+};
+
+/**
+ * Maximum Pensionable Earnings Average for `year`, from published YMPE only.
+ *
+ * CPP Act s.42(1), "Maximum Pensionable Earnings Average": "the average of the
+ * Year's Maximum Pensionable Earnings for that year and ... (ii) where the year
+ * is after 1998, the four previous years" (for a contributor born after 1932).
+ * Returns null unless all five published YMPE values are in rules data; it
+ * never estimates a missing year. 2026: (64,900 + 66,600 + 68,500 + 71,300 +
+ * 74,600) / 5 = 69,180. 2027: (66,600 + 68,500 + 71,300 + 74,600 + 76,700) / 5
+ * = 71,540.
+ */
+export function cppMpeaPublished(year: number): number | null {
+  if (!Number.isInteger(year) || year <= 1998) return null;
+  let sum = 0;
+  for (let y = year - 4; y <= year; y++) {
+    const v = CPP_YMPE_PUBLISHED[y];
+    if (v == null) return null;
+    sum += v;
+  }
+  return sum / 5;
+}
+
+/**
+ * Maximum Pensionable Earnings Average for `year` (CPP Act s.42(1)): the
+ * average of the YMPE for that year and the four previous years.
+ *
+ * Every year with a published YMPE uses the published value. A year after the
+ * latest published one has no YMPE yet, so its YMPE is projected from the
+ * latest published YMPE at `inflation` (the engine's existing CPP indexation
+ * assumption, an owner-accepted and disclosed planning approximation) and
+ * THEN averaged with the other four years. The average itself is never grown:
+ * with inflation 0, 2028 = (68,500 + 71,300 + 74,600 + 76,700 + 76,700) / 5 =
+ * 73,560. Returns null when a needed year precedes the published history (no
+ * year is back-cast) or the inputs are not usable.
+ */
+export function cppMpea(year: number, inflation: number): number | null {
+  if (!Number.isInteger(year) || year <= 1998) return null;
+  if (!Number.isFinite(inflation) || inflation <= -1) return null;
+  const published = Object.keys(CPP_YMPE_PUBLISHED).map(Number);
+  const latest = Math.max(...published);
+  let sum = 0;
+  for (let y = year - 4; y <= year; y++) {
+    const v = CPP_YMPE_PUBLISHED[Math.min(y, latest)];
+    if (v == null) return null;
+    sum += y > latest ? v * Math.pow(1 + inflation, y - latest) : v;
+  }
+  return sum / 5;
+}
+
 /** The most recent tax year with published constants. */
 export const LATEST_TAX_YEAR = 2026;
 

@@ -161,6 +161,52 @@ export const COMPONENT_STATUS_REGISTRY = {
     blocksAutomaticSelection: true,
     reason: CPP_SURVIVOR_REASON,
   },
+  /**
+   * CPP-5 (issue #98): the component-level s.58(2) calculation. Used only when
+   * both spouses supply an explicit CPP component record and the case is
+   * supported. Ratified by the owner on 2026-12-02 as APPROXIMATE: it still
+   * blocks advice and automatic selection until a Service Canada-confirmed
+   * case or independent statutory verification supports VERIFIED.
+   * Deliberately outside the `cppSurvivor` group so the legacy path never
+   * engages it.
+   */
+  "cpp.survivorS58Components": {
+    status: "APPROXIMATE",
+    substitutive: false,
+    blocksAutomaticSelection: true,
+    reason: {
+      code: "CPP_SURVIVOR_S58_COMPONENT_APPROXIMATE",
+      detail:
+        "The CPP survivor's pension is calculated component by component under " +
+        "CPP Act s.58(2) from the CPP component amounts entered for both spouses. " +
+        "It is an approximation. Earnings ceilings and indexation that have not " +
+        "been published are projected at the plan inflation rate, and the figure " +
+        "applies only where no international social security agreement, " +
+        "post-retirement disability benefit or other unsupported circumstance " +
+        "affects the pension. Those limitations are listed with each projection " +
+        "year and have not been confirmed for this client. The figure is shown " +
+        "for planning context and is not used to generate recommendations.",
+    },
+  },
+  /**
+   * CPP-5 (issue #98): component inputs were supplied but the case is not
+   * supported by the component calculation, so the existing legacy
+   * (approximate, advice-gated) survivor calculation ran instead. The
+   * specific reason is reported on the row (`cppSurvivorS58`).
+   */
+  "cpp.survivorS58Fallback": {
+    status: "UNSUPPORTED",
+    substitutive: false,
+    blocksAutomaticSelection: true,
+    reason: {
+      code: "CPP_SURVIVOR_S58_COMPONENT_FALLBACK",
+      detail:
+        "CPP component amounts were entered, but this survivor case is not supported " +
+        "by the component-level s.58(2) calculation. The simplified survivor's " +
+        "pension figure is shown instead; the specific reason is listed with the " +
+        "projection year. Projection-derived recommendations are suppressed.",
+    },
+  },
   "rrif.establishmentYearAmbiguousStart": {
     status: "APPROXIMATE",
     substitutive: false,
@@ -606,6 +652,25 @@ export function bridgeIsPensionEligible(b: BridgeInput | undefined): boolean {
 }
 
 
+/**
+ * CPP-5 (issue #98): optional, explicit CPP retirement-pension component
+ * record (CPP Act s.46(1)(a), (b), (c)).
+ *
+ * Same basis as `cpp.amt`: ANNUAL amounts in today's dollars, as the age-65
+ * entitlement, that is, WITHOUT the s.46(3)-(6) early/late claiming-age
+ * factor. The three portions must add up to `cpp.amt` (to the cent). They are
+ * never derived, prorated, defaulted or split from `cpp.amt`; when the record
+ * is absent the component calculation is simply not used.
+ */
+export interface CppComponentInput {
+  /** s.46(1)(a): 25% of average monthly pensionable earnings, annualized. */
+  base: number;
+  /** s.46(1)(b): 8.33% of first additional monthly pensionable earnings, annualized. */
+  firstAdditional: number;
+  /** s.46(1)(c): 33.33% of second additional monthly pensionable earnings, annualized. */
+  secondAdditional: number;
+}
+
 export interface PersonInput {
   id: PersonKey;
   firstName: string;
@@ -621,6 +686,12 @@ export interface PersonInput {
   /** Age at death for survivor modelling. 0 = not modelled. */
   deathAge: number;
   cpp: BenefitInput;
+  /**
+   * CPP-5 (issue #98): optional CPP component record. Absent on every plan
+   * saved before this field existed; absent means the legacy survivor
+   * calculation runs exactly as before.
+   */
+  cppComponents?: CppComponentInput | null;
   oas: BenefitInput;
   /** Defined-benefit workplace pension. */
   pen: BenefitInput;
@@ -974,7 +1045,73 @@ export interface ProjectionRow {
   validity: ResultValidity;
   /** VALID-1: accumulated reasons, deduplicated by code. */
   validityReasons: ValidityReason[];
+  /**
+   * CPP-5 (issue #98): per-survivor record of which survivor's-pension path
+   * ran this year. Present ONLY on rows where a surviving spouse is paid a
+   * survivor's pension and at least one spouse supplied a CPP component
+   * record; absent otherwise, so plans without the record are unchanged.
+   */
+  cppSurvivorS58?: CppSurvivorS58RowEntry[];
 }
+
+/** CPP-5: a stated limitation of the s.58(2) component result. */
+export interface CppS58Limitation {
+  code:
+    | "INTERNATIONAL_AGREEMENT_NOT_ASSESSED"
+    | "POST_RETIREMENT_DISABILITY_BENEFIT_NOT_MODELLED"
+    | "FUTURE_VALUES_PROJECTED_AT_PLAN_INFLATION";
+  detail: string;
+}
+
+/** CPP-5: one survivor's s.58(2) outcome for one projection year. */
+export type CppSurvivorS58RowEntry =
+  | {
+      personIndex: number;
+      path: "s58(2)-components";
+      branch: "s58(2)(a)" | "s58(2)(c)";
+      /** Annual survivor's pension added to the survivor's CPP income (unrounded). */
+      annualSurvivorPension: number;
+      /** What the legacy scalar calculation would have produced this year. */
+      legacyAnnualSurvivorPension: number;
+      /** Annual base-portion ceiling, 25% of the MPEA, s.45(2)-adjusted. */
+      annualBaseCeiling: number;
+      /** Ceiling year: later of the qualifying year and own-pension commencement year. */
+      baseCeilingYear: number;
+      ledger: {
+        base: number;
+        firstAdditional: number;
+        secondAdditional: number;
+        flatRateTerm: number;
+        baseCeilingTrim: number;
+      };
+      /**
+       * Conditions this figure depends on that the plan cannot confirm for
+       * the client. Never empty: the result is not presented as holding for
+       * an individual without them.
+       */
+      limitations: CppS58Limitation[];
+    }
+  | {
+      personIndex: number;
+      path: "legacy-fallback";
+      /** Stable machine-readable reason. Tests assert this. */
+      reasonCode: CppS58UnsupportedCode;
+      reason: string;
+      legacyAnnualSurvivorPension: number;
+    };
+
+/** CPP-5: every named reason the component path declines a case. */
+export type CppS58UnsupportedCode =
+  | "MISSING_COMPONENT_INPUTS"
+  | "INVALID_COMPONENT_INPUTS"
+  | "COMPONENTS_INCONSISTENT_WITH_CPP_AMOUNT"
+  | "OWN_RETIREMENT_PENSION_NOT_PAYABLE"
+  | "S46_5_DOWNWARD_ADJUSTMENT"
+  | "QPP_NOT_MODELLED"
+  | "BASE_CEILING_YEAR_NOT_IN_RULES_DATA"
+  | "S58_2_B"
+  | "S58_2_D"
+  | "NEGATIVE_BASE_CEILING_ROOM";
 
 export interface AccountMeta {
   id: string;

@@ -1,7 +1,7 @@
 # Canonical Financial Planning Engine Specification
 ### Canadian Retirement, Tax & Decumulation Engine — **v1.2 FINAL (implementation specification)**
 
-> **Document revision — v1.2 FINAL + Errata 1–6.** Erratum 1 (bridge benefits) · Erratum 2 (opening-year room semantics) · Erratum 3 (spousal-RRSP scope) · Erratum 4 (Saskatchewan scope + component-level rule status) · Erratum 5 (transferee pension credit) · Erratum 6 (CPP survivor age rule after 2018). Synced to the Lovable project 2026-08-21. **If you are implementing from this document, confirm it contains "Erratum 4" and "§13.2a" — an older copy will misdirect Batch 0C.**
+> **Document revision: v1.2 FINAL + Errata 1–6 + Amendment CPP-5.** Erratum 1 (bridge benefits) · Erratum 2 (opening-year room semantics) · Erratum 3 (spousal-RRSP scope) · Erratum 4 (Saskatchewan scope + component-level rule status) · Erratum 5 (transferee pension credit) · Erratum 6 (CPP survivor age rule after 2018) · Amendment CPP-5 (s.58(2) component calculation, ratified 2026-12-02). Synced to the Lovable project 2026-08-21. **If you are implementing from this document, confirm it contains "Erratum 4" and "§13.2a" — an older copy will misdirect Batch 0C.**
 
 **Status: FINAL.** This document supersedes v1.0 and v1.1 and is the specification handed to the development team. No further audit round is recommended; the open items below are *implementation* work, not further investigation.
 
@@ -23,6 +23,7 @@
 |---|---|
 | v1.0 | Initial audit + specification. |
 | v1.1 | Corrected the pension-splitting **double-50% cap** (search reached only 25% of eligible pension) to **[C]**; stated province-table coverage precisely (ON/BC/AB/CUSTOM only; other keys **throw**); added Appendix B second-pass verification of every `[ok]`. |
+| **v1.2 FINAL + Amendment CPP-5 (s.58(2) component calculation)** | Ratified by the owner on 2026-12-02 (issue #98). Adds to §4.4 the component-by-component survivor's pension under **s.58(2)(a) and (c)** for a couple in which both spouses carry an explicit CPP component record, with its fail-closed cases, its disclosed planning approximation and its stated limitations; adds two rules-data records to §13.2 (`cpp.ympe`, `cpp.mpea`) and three source rows to §13.3. The component is **APPROXIMATE** and blocks advice and automatic selection. No VERIFIED flag, golden anchor or protected total changes, and a plan without component records is unchanged. **This completes the supported calculation only.** The legacy `cppCombinedMax − ownCpp` placeholder stays **OPEN [C]** for every plan without component records, and the remaining statutory coverage gaps (s.46(5), s.58(2)(b) and (d), negative ceiling room, ceiling years before 2026, payment rounding, and a confirmed numeric case for VERIFIED) are tracked in issue #125. See §4.4. |
 | **v1.2 FINAL + Erratum 6 (CPP survivor age rule after 2018)** | Narrow §4.4 correction, verified against the Canada Pension Plan and approved by the owner on 2026-12-01. No other methodology change. v1.2 as issued stated the survivor age rule that applied before 2019: no pension under 35, and a 1/120-per-month reduction for ages 35–44. For any month **after December 2018** the Act has no age exclusion and no age reduction for a survivor under 65 (**s.44(1)(d)(ii)** and **s.58(1)(a.1)**, enacted by S.C. 2018, c. 12, ss. 372 and 383). The engine now applies the old rule only for a payable year of 2018 or earlier, behind `CPP_SURVIVOR_LEGACY_AGE_RULE_LAST_YEAR`. **Scope is s.58(1) only.** The combined retirement-plus-survivor calculation under **s.58(2)** is unchanged and remains **OPEN [C]** (§13.2a). No golden anchor moved, because no protected fixture has a survivor under 45. See §4.4. |
 | **v1.2 FINAL + Erratum 5 (transferee pension credit)** | Batch 0A correction, verified against CRA. A single scalar `pensionEligible` cannot express the receiving spouse's independent age test, so a transferee was earning the $2,000 credit on split RRIF income regardless of their own age. `pensionEligible` splits into `pensionEligibleAnyAge` and `pensionEligible65Plus`; the transferee's credit applies their own age test. Implemented 2026-08-21; the couple golden anchor did **not** move, because in that fixture the transferor's any-age RPP pension already exceeds the pension amount the transferee can absorb — a cap result, not evidence that the correction is inert. See §1.5 Erratum 5. |
 | **v1.2 FINAL + Erratum 4 (SK scope + status granularity)** | Batch 0C scope consistency only, no methodology change. **4A — Option A adopted:** Saskatchewan stays **`UNSUPPORTED`**; `PRRIF` is built for Manitoba, no SK behaviour is implemented, and the MB/SK PRRIF test is split. **4B — status is component-level**, gated at the point of use (resolves Quebec's mixed verified/approximate rules). See §13.2a and the corrected Batch 0C rows. |
@@ -713,9 +714,68 @@ Three distinct statements, which v1.1 wrongly collapsed into one `[ok]`:
   - survivor **under 65**, payable **after December 2018** → **flat-rate portion + 37.5%** of it. Age alone has no exclusion and no reduction (s.44(1)(d)(ii), s.58(1)(a.1)). Every year of the engine's 2026-forward projection falls under this rule;
   - **historical rule, payable before January 2019 only** (s.44(1)(d)(i), s.58(1)(a)), with no dependent children and no disability: under 35 → none; 35–44 → reduced 1/120 per month under 45. The engine keeps this rule behind `CPP_SURVIVOR_LEGACY_AGE_RULE_LAST_YEAR = 2018` and an explicit `payableYear`. Known legacy approximation: the statute measures age at the contributor's death, but the engine uses the survivor's age in the payable year;
   - then capped at the **survivor maximum**, then at the **combined** survivor-plus-own maximum ($1,531.56/mo in 2026).
-- **Scope: the age rule above is s.58(1) only (Erratum 6).** s.58(1) sets the amount for a survivor to whom **no retirement pension is payable**. Where the survivor also receives a retirement pension, **s.58(2)** governs the combined amount, and s.58(2) is not split at the 2019 date. The engine's `cppCombinedMax − ownCpp` ceiling is an **APPROXIMATE** placeholder for s.58(2), not an implementation of it. That calculation is **outstanding: OPEN [C]** (see "CPP combined retirement + survivor rule", §13.2a). Erratum 6 does not change, verify or close it.
+- **Scope: the age rule above is s.58(1) only (Erratum 6).** s.58(1) sets the
+  amount for a survivor to whom **no retirement pension is payable**. Where the
+  survivor also receives a retirement pension, **s.58(2)** governs, and it is
+  not split at the 2019 date.
+- **s.58(2) component calculation (CPP-5).** When both spouses carry an
+  explicit CPP component record (`PersonInput.cppComponents`: base, first
+  additional and second additional portions, annual, age-65 basis, adding up to
+  `cpp.amt`), and the case is supported, the survivor's pension is computed
+  under s.58(2)(c) (65+) or s.58(2)(a) (under 65), one component at a time:
+  - entitlement E_k = 60% (65+) or 37.5% (under 65) of the deceased's portion
+    k under s.58(3), (3.1), (3.4), taken as the record × the projection's
+    inflation factor;
+  - offset O_k = the lesser of 40% of E_k and 40% of the survivor's own
+    portion k under s.46(1)(a), (b), (c), **without** the s.46(3) to (6)
+    claiming-age factor and adjusted per s.45(2) (the record × the inflation
+    factor);
+  - base: the lesser of E − O and (ceiling − own base), where the annual
+    ceiling is 25% of the Maximum Pensionable Earnings Average (s.42(1)) for
+    the later of the year the survivor first qualified and the year the
+    survivor's own pension commenced, adjusted per s.45(2) from that year
+    (2026: 25% × 69,180 = 17,295; 2027: 25% × 71,540 = 17,885). The Act states
+    the ceiling monthly, as 25% of 1/12 of that average;
+  - first and second additional: E − O, with no ceiling;
+  - under 65 only: plus the flat rate (s.58(1.1)) or, if greater, the
+    post-retirement disability benefit, outside the base minimum.
+  Every amount on this path is annual, as the component records are: the
+  entitlements, the offsets, the ceiling and the flat rate. Each term is linear
+  or a minimum of linear terms, so the annual result is exactly twelve times
+  the Act's monthly one.
+  All intermediate products are unrounded. The pension actually paid to the
+  survivor keeps its own claiming-age factor. The published combined maximum
+  (`cppCombinedMax`) is a cross-check only and is never applied on this path.
+- **Fail-closed cases.** The component path declines, and the existing
+  `cppCombinedMax − ownCpp` placeholder (APPROXIMATE, advice-gated) runs with
+  the specific reason reported, when: either record is missing, invalid or does
+  not add up to `cpp.amt`; the survivor's own pension is not yet payable
+  (s.58(1) applies); the own pension started before 65 (s.46(5)); the
+  province is QC (QPP); the ceiling year precedes published rules data;
+  s.58(2)(b) or (d) applies; or the ceiling room is negative.
+- **Planning approximation.** A YMPE that has not been published, and the
+  Pension Index adjustment under s.45(2), are projected at the plan inflation
+  rate. This is a disclosed planning approximation; a published figure is
+  always used where one exists.
+- **Limitations, stated with every result.** The plan cannot confirm that a
+  client is unaffected by an international social security agreement (s.80)
+  or, under 65, by a post-retirement disability benefit. The component path
+  never assumes so: each result lists its limitations
+  (`INTERNATIONAL_AGREEMENT_NOT_ASSESSED`,
+  `POST_RETIREMENT_DISABILITY_BENEFIT_NOT_MODELLED`,
+  `FUTURE_VALUES_PROJECTED_AT_PLAN_INFLATION`) and the projection reports them
+  with the year.
+- **Status.** Component `cpp.survivorS58Components` is **APPROXIMATE** and
+  blocks advice and automatic selection until a Service Canada-confirmed case
+  or independent statutory verification supports VERIFIED. The legacy
+  placeholder remains **OPEN [C]** for every plan without component records.
+
+**Tests (additional):** F1 to F5 and the under-65 binding-ceiling and
+fractional-cent fixtures (`cpp-s58-2.test.ts`); deferrer, starts-in-death-year,
+binding-ceiling, crossing-65 and every fallback case through `projection()`
+(`cpp-s58-2.projection.test.ts`); a plan without records is unchanged.
 - **This is more correct than most consumer tools** and should be preserved verbatim. Verified 2026 amounts: flat-rate $238.17/mo, max survivor under-65 $803.54/mo, 65+ $904.59/mo, combined $1,531.56/mo, death benefit $2,500.
-- **Subtle caveat [A]:** the "deceased's calculated pension at 65" is approximated by the **entered age-65 amount inflated** — correct given the input model. The combined-max interaction with the survivor's *own* enhanced/deferred pension is approximate.
+- **Subtle caveat [A]:** the "deceased's calculated pension at 65" is approximated by the **entered age-65 amount inflated** — correct given the input model. Without component records, the combined-max interaction with the survivor's *own* enhanced/deferred pension is approximate; with them, s.58(2) applies as above.
 - **Tests:** 60% at 65+; flat + 37.5% for every under-65 age at a post-2018 payable year (ages 20–64); 1/120 reduction 35–44 and zero under 35 **only for a payable year ≤ 2018**; a full projection in which a survivor under 35 receives the untapered pension; combined-max cap binds for a survivor with a large own pension; $2,500 death benefit once.
 
 ## 4.5 CPP optimization methodology [replace the heuristic — §9]
@@ -1228,6 +1288,35 @@ RuleRecord {
 }
 ```
 
+**CPP-5 rules-data records (s.58(2)).** Two published-value records feed the
+component path, each in the `RuleRecord` shape:
+
+```
+{ jurisdiction: "FED", domain: "benefit", key: "cpp.ympe",
+  effective: { fromYear: 2022, toYear: 2027 },
+  value: { 2022: 64900, 2023: 66600, 2024: 68500, 2025: 71300, 2026: 74600,
+           2027: 76700 },
+  source: { title: "CPP contribution rates, maximums and exemptions",
+            publisher: "Canada Revenue Agency", tier: 1,
+            url: "https://www.canada.ca/en/revenue-agency/services/tax/businesses/topics/payroll/payroll-deductions-contributions/canada-pension-plan-cpp/cpp-contribution-rates-maximums-exemptions.html" },
+  verifiedDate: "2026-12-02", status: "VERIFIED",
+  notes: "Published values only; no year is estimated." }
+
+{ jurisdiction: "FED", domain: "benefit", key: "cpp.mpea",
+  effective: { fromYear: 2026, toYear: 2027 },
+  value: "average of cpp.ympe for the year and the four previous years (s.42(1))",
+  source: { title: "Canada Pension Plan, s.42(1)", publisher: "Justice Laws",
+            url: "https://laws-lois.justice.gc.ca/eng/acts/C-8/section-42.html", tier: 1 },
+  verifiedDate: "2026-12-02", status: "VERIFIED",
+  notes: "2026 = 69,180; 2027 = 71,540. For a later year, each YMPE not yet
+          published is projected from the latest published YMPE at the plan
+          inflation rate and the five values are then averaged; the average is
+          never grown and a published YMPE always takes precedence
+          (APPROXIMATE, flagged through taxYear/cpp.survivorS58Components)." }
+```
+
+The flat rate continues to come from the existing `cppSurvFlat` record.
+
 **Status semantics — these drive UI behaviour, not just documentation:**
 
 - **VERIFIED** — checked against a tier-1/2 source on `verifiedDate`. Displayed normally.
@@ -1266,6 +1355,9 @@ Sources consulted directly while producing v1.0–v1.2 (tier 1/2 unless noted):
 | **British Columbia** locked-in — BC legislation does **not** allow the 50% one-time unlocking provision (a verified absence, not an unchecked zero); four permitted circumstances; thresholds 20% YMPE under 65, 40% YMPE at 65+ | BCFSA, Unlocking pension funds | Aug 2026 |
 | **New Brunswick** locked-in — the one-time entitlement is the **lesser of** three times the annual amount or **25% of the LIF balance**, from a LIF, to a RRIF, with no stated age condition; our former flat 25%-at-55-to-an-RRSP record overstated it and was **withdrawn to UNSUPPORTED** | FCNB, Pension Transfers and Withdrawals | Aug 2026 |
 | 2026 CPP/OAS amounts and CPP survivor rules (60% at 65+; flat-rate + 37.5% under 65 for post-2018 payable months, s.44(1)(d)(ii)/s.58(1)(a.1); pre-2019 1/120 reduction 35–44 and under-35 exclusion retained for historical payable years only; survivor and combined maximums; $2,500 death benefit) | ESDC quarterly benefit tables (carried in both codebases; re-checked in v1.0) | Aug 2026 |
+| CPP s.58(2)(a) and (c): component-by-component survivor's pension, 40% offsets, base-only MPEA ceiling, flat rate outside the base minimum | Canada Pension Plan s.58(2), (3), (3.1), (3.4); s.46(1), (5); s.45(2), Justice Laws (current to 2026-11-12) | Dec 2026 |
+| Maximum Pensionable Earnings Average = average of YMPE for the year and the four previous years (after 1998, born after 1932) | Canada Pension Plan s.42(1), Justice Laws | Dec 2026 |
+| YMPE 2022 $64,900; 2023 $66,600; 2024 $68,500; 2025 $71,300; 2026 $74,600; 2027 $76,700 | CRA, CPP contribution rates, maximums and exemptions | Dec 2026 |
 
 **Everything not listed above or in §13.3a is CONST-UNVERIFIED for the purposes of this document.** The *mechanisms* are verified; those remaining *numbers* are inherited from the codebases' own comments. Reconciling each to a tier-1/2 source with a `verifiedDate` is Phase 0/Phase 2 work and a launch blocker (§11.4).
 

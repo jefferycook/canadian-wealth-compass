@@ -4,13 +4,27 @@ Maintained by whichever agent finds an issue. Purpose: ChatGPT, Claude and Lovab
 can all see current blockers without Jeff relaying them. Update the entry until it is
 resolved, then move it to **Resolved**.
 
-**Last updated:** CPP survivor age rule after 2018 (issue #78, spec Erratum 6) · 2026-12-01
+**Last updated:** CPP s.58(2) supported component calculation ratified (issue #98, spec Amendment CPP-5) · 2026-12-02
 
 **Current anchors (of record): 203,811 / 406,524 / 1,759,813**, plus the
 frozen-bracket single-filer variant at **282,373**, the Manitoba locked-in
 golden at **113,283** (terminal portfolio **131,458**) and the survivor golden
 at **274,815**. The survivor golden never moved in either E2 stage and is the
 no-movement control.
+
+**CPP s.58(2) supported component calculation is RATIFIED** (Jeff, 2026-12-02;
+spec Amendment CPP-5, §4.4; issue #98). When both spouses carry an explicit CPP
+component record (`PersonInput.cppComponents`) and the case is supported, the
+survivor's pension is computed component by component under s.58(2)(a) and (c)
+(`cppS58SurvivorForYear` in `src/lib/planning/benefits.ts`). Every other case
+runs the legacy calculation exactly as before and reports a named reason on the
+row. **No anchor moved**: all seven protected totals are unchanged, and a plan
+without component records is unchanged. The component is **APPROXIMATE** and
+blocks advice and automatic selection; ratification does not lift that gate.
+**The OPEN [C] entry below is not closed.** The legacy rule still governs every
+plan without component records, no application screen collects the records yet
+(issue #124), and the remaining statutory coverage gaps are tracked in issue
+#125.
 
 **CPP survivor age rule after 2018 is APPROVED** (Jeff, 2026-12-01; spec
 Erratum 6, §4.4). For a payable year after 2018, `cppSurvivorBenefit` no longer
@@ -295,6 +309,13 @@ exclusion listed above are the pre-2019 rule. They were confirmed against the co
 against the Act as amended. Since the 2026-12-01 fix they apply only to a payable year of
 2018 or earlier, and a projection never reaches them. The s.58(2) item this entry tracks
 is unaffected and stays open.
+
+**Status, 2026-12-02 (issue #98, spec Amendment CPP-5):** the supported s.58(2)(a) and (c)
+component calculation is ratified and implemented for couples in which both spouses carry
+explicit CPP component records (APPROXIMATE, advice-gated). This entry stays open: the
+legacy `cppCombinedMax` rule still runs for every plan without those records and for every
+unsupported case, and nothing here is VERIFIED. Remaining statutory coverage gaps: issue
+#125. User-facing inputs: issue #124.
 
 ---
 

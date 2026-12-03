@@ -360,6 +360,20 @@ it and must not be reopened under that name.*
 
 **Gate:** Phase 0 approval and Phase 1 start are blocked until this is resolved.
 
+**Status note (2026-12-02, issue #98, supported calculation ratified by the
+owner):** a component-level s.58(2)(a) and (c) path supersedes draft PR #119.
+It runs only when both spouses carry explicit CPP component records, falls back
+to the legacy rule with a named reason in every unsupported case, and is
+registered as `cpp.survivorS58Components` (APPROXIMATE, advice-gated). The
+specification amendment is applied (§4.4, §13.2, §13.3; revision-history row
+"Amendment CPP-5"). Evidence: `docs/CPP-5-S58-2-IMPLEMENTATION-EVIDENCE.md`;
+ratified wording: `docs/PROPOSAL-CPP-5-S58-2-SPEC-AMENDMENT.md`.
+**This entry is not closed.** Ratification covers the supported calculation
+only: the legacy rule stays OPEN [C] for every plan without component records,
+nothing is VERIFIED, and the gate above is unchanged. The remaining statutory
+coverage gaps are tracked in issue #125 and the user-facing inputs in issue
+#124.
+
 
 ## AB-1 — Alberta 2026 pension income amount — RESOLVED 2026-08-21 (no longer open)
 
