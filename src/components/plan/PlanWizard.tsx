@@ -32,7 +32,14 @@ import {
 } from "@/lib/planning/draft";
 import { RETURN_PRESETS, emptyPerson } from "@/lib/planning/defaults";
 import { getProvince, getTaxYear, provinceKeys } from "@/lib/planning/taxYears";
-import { UNLOCK_RULES, recordStatus, tryUnlockRule } from "@/lib/planning/registered";
+import { tryUnlockRule } from "@/lib/planning/registered";
+import {
+  PENSION_JURISDICTION_NOT_LISTED_NOTE,
+  PENSION_JURISDICTION_OPTIONS,
+  isLockedInType,
+  pensionJurisdictionIssue,
+  withAccountType,
+} from "@/components/plan/pension-jurisdiction";
 import type {
   AccountInput,
   AccountType,
@@ -456,15 +463,50 @@ function IncomeStep({ draft, onChange }: StepProps) {
 
 // Unsupported pension jurisdictions stay visible but clearly labelled, so a
 // saved plan that already holds one renders instead of throwing (Batch 0C).
-const JURISDICTIONS = Object.entries(UNLOCK_RULES).map(([value, r]) => {
-  const key = value as JurisdictionKey;
-  const unsupported = recordStatus(key) === "UNSUPPORTED";
-  return {
-    value: key,
-    label: unsupported ? `${r.name} \u2014 not yet supported` : r.name,
-    disabled: unsupported,
-  };
-});
+const JURISDICTIONS = PENSION_JURISDICTION_OPTIONS.map(({ value, label, disabled }) => ({
+  value,
+  label,
+  disabled,
+}));
+
+/**
+ * Pension-jurisdiction selector for a locked-in account, with the blocking
+ * message when the jurisdiction is missing, unknown or unsupported (#107).
+ * There is no default: an empty value shows the placeholder until chosen.
+ */
+export function PensionJurisdictionField({
+  account: a,
+  onChange,
+}: {
+  account: AccountInput;
+  onChange: (juris: JurisdictionKey) => void;
+}) {
+  const issue = pensionJurisdictionIssue(a);
+  return (
+    <div className="space-y-1">
+      <SelectField<JurisdictionKey>
+        label="Pension jurisdiction"
+        hint="Where the pension was earned — it governs unlocking and LIF limits, not where you live."
+        value={(a.juris as JurisdictionKey | undefined) ?? null}
+        placeholder="Choose a jurisdiction…"
+        onChange={onChange}
+        options={JURISDICTIONS}
+      />
+      <p data-jurisdiction-not-listed className="text-xs text-muted-foreground">
+        {PENSION_JURISDICTION_NOT_LISTED_NOTE}
+      </p>
+      {issue ? (
+        <p
+          role="alert"
+          data-jurisdiction-issue={issue.problem}
+          className="text-xs text-destructive"
+        >
+          {issue.message}
+        </p>
+      ) : null}
+    </div>
+  );
+}
 
 /** Jurisdiction-aware hint for the unlock field. No Ontario default. */
 function unlockHint(juris: JurisdictionKey | undefined): string {
@@ -486,7 +528,7 @@ function unlockHint(juris: JurisdictionKey | undefined): string {
 /**
  * The account detail most people never touch — but which changes the answer
  * materially when it applies: when contributions stop, when a plan converts,
- * which pension law governs locked-in money, scheduled withdrawals, and how a
+ * scheduled withdrawals, and how a
  * taxable account's return is taxed.
  */
 function AdvancedAccountFields({
@@ -496,7 +538,7 @@ function AdvancedAccountFields({
   account: AccountInput;
   update: (id: string, patch: Partial<AccountInput>) => void;
 }) {
-  const locked = a.type === "LIRA" || a.type === "LIF";
+  const locked = isLockedInType(a.type);
   const mix = a.mix ?? { int: 0.3, div: 0.3, cg: 0.4 };
   const setMix = (patch: Partial<typeof mix>) => update(a.id, { mix: { ...mix, ...patch } });
 
@@ -527,23 +569,6 @@ function AdvancedAccountFields({
             max={71}
             onChange={(v) => update(a.id, { conv: v ?? 0 })}
           />
-        ) : null}
-        {locked ? (
-          <div className="space-y-1">
-            <SelectField<JurisdictionKey>
-              label="Pension jurisdiction"
-              hint="Where the pension was earned — it governs unlocking and LIF limits, not where you live."
-              value={a.juris}
-              onChange={(v) => update(a.id, { juris: v })}
-              options={JURISDICTIONS}
-            />
-            {recordStatus(a.juris) === "UNSUPPORTED" ? (
-              <p className="text-xs text-destructive">
-                This jurisdiction is not yet supported — locked-in results are withheld.
-                No other province&apos;s rules are substituted.
-              </p>
-            ) : null}
-          </div>
         ) : null}
         <MonthlyMoneyField
           label="Scheduled withdrawal (per month)"
@@ -649,7 +674,12 @@ function AccountsStep({ draft, onChange }: StepProps) {
             <SelectField<AccountType>
               label="Account type"
               value={a.type}
-              onChange={(v) => update(a.id, { type: v })}
+              onChange={(v) =>
+                onChange({
+                  ...draft,
+                  accounts: draft.accounts.map((x) => (x.id === a.id ? withAccountType(x, v) : x)),
+                })
+              }
               options={ACCOUNT_TYPES}
             />
             <SelectField<OwnerKey>
@@ -699,6 +729,12 @@ function AccountsStep({ draft, onChange }: StepProps) {
                 prefix="$"
                 value={a.acb || null}
                 onChange={(v) => update(a.id, { acb: v ?? 0 })}
+              />
+            ) : null}
+            {isLockedInType(a.type) ? (
+              <PensionJurisdictionField
+                account={a}
+                onChange={(v) => update(a.id, { juris: v })}
               />
             ) : null}
             {a.type === "LIRA" || a.type === "LIF" ? (

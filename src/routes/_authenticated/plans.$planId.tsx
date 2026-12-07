@@ -22,6 +22,7 @@ import type { ScenarioPatch } from "@/lib/planning/scenario";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PlanWizard, WIZARD_STEPS, type WizardStepKey } from "@/components/plan/PlanWizard";
 import { isPlanReady, missingRequiredInputs } from "@/lib/planning/defaults";
+import { pensionJurisdictionIssues } from "@/components/plan/pension-jurisdiction";
 import type { PlanDraft } from "@/lib/planning/draft";
 import { analyzePlan, getPlan, runScenarioFn, savePlan } from "@/lib/plans.functions";
 import { cn } from "@/lib/utils";
@@ -88,7 +89,8 @@ function PlanBuilder() {
           id: planId,
           name: payload.name,
           draft: payload.draft,
-          isComplete: isPlanReady(payload.draft),
+          isComplete:
+            isPlanReady(payload.draft) && pensionJurisdictionIssues(payload.draft).length === 0,
         },
       }),
     onSuccess: () => setSaved(true),
@@ -104,7 +106,13 @@ function PlanBuilder() {
     timer.current = setTimeout(() => saveMutation.mutate({ draft: next, name: nextName }), 700);
   }
 
-  const gaps = useMemo(() => (draft ? missingRequiredInputs(draft) : []), [draft]);
+  // A locked-in account with a missing, unknown or unsupported pension
+  // jurisdiction blocks the projection; no jurisdiction is ever assumed (#107).
+  const jurisIssues = useMemo(() => (draft ? pensionJurisdictionIssues(draft) : []), [draft]);
+  const gaps = useMemo(
+    () => (draft ? [...missingRequiredInputs(draft), ...jurisIssues.map((i) => i.gap)] : []),
+    [draft, jurisIssues],
+  );
   const ready = gaps.length === 0;
 
   const results = useQuery({
@@ -127,6 +135,7 @@ function PlanBuilder() {
   }
 
   const step = WIZARD_STEPS[stepIndex]!;
+  const blockedByJurisdiction = step.key === "accounts" && jurisIssues.length > 0;
 
   return (
     <main className="mx-auto max-w-5xl px-6 py-10">
@@ -200,9 +209,21 @@ function PlanBuilder() {
             <Check className="mr-2 size-4" /> Finished
           </Button>
         ) : (
-          <Button onClick={() => setStepIndex((i) => Math.min(WIZARD_STEPS.length - 1, i + 1))}>
-            Next <ArrowRight className="ml-2 size-4" />
-          </Button>
+          <div className="flex flex-col items-end gap-2">
+            <Button
+              disabled={blockedByJurisdiction}
+              aria-describedby={blockedByJurisdiction ? "jurisdiction-block" : undefined}
+              onClick={() => setStepIndex((i) => Math.min(WIZARD_STEPS.length - 1, i + 1))}
+            >
+              Next <ArrowRight className="ml-2 size-4" />
+            </Button>
+            {blockedByJurisdiction ? (
+              <p id="jurisdiction-block" className="max-w-sm text-right text-xs text-destructive">
+                Choose a supported pension jurisdiction for each LIRA, LIF or defined-contribution
+                pension before continuing.
+              </p>
+            ) : null}
+          </div>
         )}
       </div>
 
