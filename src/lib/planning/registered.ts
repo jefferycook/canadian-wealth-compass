@@ -685,10 +685,60 @@ export function isUnlockRuleVerified(juris: JurisdictionKey | undefined): boolea
  * entitlements, so this is re-evaluated every year.
  */
 export function maxUnlockPctAtAge(rule: UnlockRule, age: number): number {
-  let pct = 0;
-  if (age >= rule.partialMinAge) pct = rule.partialPct;
-  if (rule.fullUnlockAge != null && age >= rule.fullUnlockAge) pct = 100;
-  return pct;
+  return unlockRightAtAge(rule, age)?.cumulativePct ?? 0;
+}
+
+/**
+ * B0-1 (issue #99): the distinct statutory unlocking rights a rule grants.
+ * `partial` is the age-based percentage transfer (Manitoba's age-55 50%);
+ * `full` is Manitoba's age-65 right to unlock the remaining balance.
+ */
+export type UnlockRightKind = "partial" | "full";
+
+/** One statutory unlocking right, as it applies at a given age. */
+export interface UnlockRight {
+  kind: UnlockRightKind;
+  /** Cumulative percentage of the original locked-in money this right reaches. */
+  cumulativePct: number;
+  /** Vehicle money moved under this right lands in. */
+  destinationType: UnlockRule["destinationType"];
+  /**
+   * True when one exercise consumes the right, even if less than the maximum
+   * moved. The partial right is single-exercise everywhere it exists: it is
+   * one-time with no carry-forward under every `oneTime` rule, and Manitoba's
+   * age-55 transfer is "once-in-a-lifetime" (spec §3.2-MB, MB Policy
+   * Bulletin #1). The full right is single-exercise only under a `oneTime`
+   * rule; Manitoba's age-65 right unlocks "the balance", so a transfer capped
+   * by RRIF minimum retention may be completed in a later year.
+   */
+  singleExercise: boolean;
+}
+
+/**
+ * The right that governs an unlock at `age`, or `undefined` when none is
+ * available. Where both rights are open (Manitoba at 65+), the full right
+ * governs because it reaches the whole balance.
+ */
+export function unlockRightAtAge(rule: UnlockRule, age: number): UnlockRight | undefined {
+  if (rule.fullUnlockAge != null && age >= rule.fullUnlockAge) {
+    return {
+      kind: "full",
+      cumulativePct: 100,
+      // Engine behaviour carried unchanged: the rule's single destination. The
+      // age-65 right's own destination is an open methodology question.
+      destinationType: rule.destinationType,
+      singleExercise: rule.oneTime,
+    };
+  }
+  if (age >= rule.partialMinAge && rule.partialPct > 0) {
+    return {
+      kind: "partial",
+      cumulativePct: rule.partialPct,
+      destinationType: rule.destinationType,
+      singleExercise: true,
+    };
+  }
+  return undefined;
 }
 
 export interface LifMaxResult {
