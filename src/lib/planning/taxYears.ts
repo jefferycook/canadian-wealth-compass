@@ -352,6 +352,161 @@ export function cppMpea(year: number, inflation: number): number | null {
   return sum / 5;
 }
 
+/* ------------------------------------------------------------------ */
+/* Issue #129: employee CPP, CPP2 and EI premium rules data            */
+/* ------------------------------------------------------------------ */
+/*
+ * Additions only. Every figure below is quoted, with its source address and
+ * the date read, in docs/PAYROLL-PREMIUMS-129-EVIDENCE.md. The YMPE is NOT
+ * repeated here: it is `CPP_YMPE_PUBLISHED` above (issue #98).
+ */
+
+/**
+ * Year's Additional Maximum Pensionable Earnings (YAMPE), CPP Act s.18.1.
+ * Source: CRA, "Second additional CPP (CPP2) contribution rates and maximums"
+ * (canada.ca, page details 2026-11-09, read 2026-12-07), column "Additional
+ * maximum annual pensionable earnings": 2024 $73,200; 2025 $81,200; 2026
+ * $85,000; 2027 $87,400.
+ */
+export const CPP_YAMPE_PUBLISHED: Readonly<Record<number, number>> = {
+  2024: 73200,
+  2025: 81200,
+  2026: 85000,
+  2027: 87400,
+};
+
+/** Year's Basic Exemption, CPP Act s.20(2): "$3,500" for each year after 1997. */
+export const CPP_YEARS_BASIC_EXEMPTION = 3500;
+
+/**
+ * Employee base contribution rate, CPP Act s.11.1(2) and Schedule 1 (as
+ * amended by 2026, c. 22, ss. 42-43): 4.95% for 2003 to 2026; 4.75% for 2027
+ * and each subsequent year.
+ */
+export function cppBaseRateEmployee(year: number): number | null {
+  if (!Number.isInteger(year) || year < 2003) return null;
+  return year <= 2026 ? 0.0495 : 0.0475;
+}
+
+/**
+ * Employee first additional contribution rate, CPP Act s.11.2 and Schedule 2:
+ * 1.0% for 2023 and for "2024 and each subsequent year".
+ */
+export function cppFirstAdditionalRateEmployee(year: number): number | null {
+  if (!Number.isInteger(year) || year < 2023) return null;
+  return 0.01;
+}
+
+/**
+ * Employee second additional contribution rate, CPP Act s.11.2 and
+ * Schedule 2: 4.0% for "2024 and each subsequent year".
+ */
+export function cppSecondAdditionalRateEmployee(year: number): number | null {
+  if (!Number.isInteger(year) || year < 2024) return null;
+  return 0.04;
+}
+
+/**
+ * EI employee premium rate and maximum annual insurable earnings, OUTSIDE
+ * QUEBEC. Source: CRA, "EI premium rates and maximums" (canada.ca, page
+ * details 2025-09-16, read 2026-12-07), federal (outside Quebec) table:
+ * 2025 $65,700 at 1.64%; 2026 $68,900 at 1.63%; 2027 $70,800 at 1.64%.
+ */
+export const EI_EMPLOYEE_PUBLISHED: Readonly<
+  Record<number, { maxInsurableEarnings: number; rate: number }>
+> = {
+  2025: { maxInsurableEarnings: 65700, rate: 0.0164 },
+  2026: { maxInsurableEarnings: 68900, rate: 0.0163 },
+  2027: { maxInsurableEarnings: 70800, rate: 0.0164 },
+};
+
+/**
+ * EI Act s.96(4): a person with insurable earnings of not more than $2,000 in
+ * a year has all employee premiums refunded. A fixed statutory amount.
+ */
+export const EI_PREMIUM_REFUND_THRESHOLD = 2000;
+
+/** One year's employee payroll-premium parameters (outside Quebec). */
+export interface PayrollPremiumYear {
+  year: number;
+  ympe: number;
+  yampe: number;
+  basicExemption: number;
+  baseRate: number;
+  firstAdditionalRate: number;
+  secondAdditionalRate: number;
+  eiMaxInsurableEarnings: number;
+  eiRate: number;
+  /**
+   * Present only when the YMPE, YAMPE or EI maximum for this year is not
+   * published: its value is the latest published year it was projected from.
+   */
+  derivedFrom?: number;
+}
+
+/** Rounds down to the next multiple of $100 below (CPP Act ss.18(2), 18.1(2); EI Act s.4(4)). */
+const floor100 = (v: number): number => Math.floor(v / 100 + 1e-9) * 100;
+
+/**
+ * Employee CPP/CPP2/EI parameters for `year`.
+ *
+ * Published years (every value present in rules data) are returned exactly.
+ * A later year follows the engine's existing derived-year rule: the latest
+ * published YMPE and EI maximum are projected at `rate` (the same indexation
+ * rate the derived tax tables use) and rounded down to a multiple of $100 as
+ * the statutes round them; the YAMPE is 1.14 times that YMPE, rounded down to
+ * $100 (CPP Act s.18.1(1)(b) and (2)); the contribution rates and the basic
+ * exemption are the statutory ones; the EI rate is held at the latest
+ * published rate. A derived year carries `derivedFrom`, and the projection
+ * already engages `taxYear.derived` for every year past the latest published
+ * tax table. Returns null for a year before the published data.
+ */
+export function getPayrollPremiumYear(year: number, rate: number): PayrollPremiumYear | null {
+  if (!Number.isInteger(year) || !Number.isFinite(rate) || rate <= -1) return null;
+  const baseRate = cppBaseRateEmployee(year);
+  const firstAdditionalRate = cppFirstAdditionalRateEmployee(year);
+  const secondAdditionalRate = cppSecondAdditionalRateEmployee(year);
+  if (baseRate == null || firstAdditionalRate == null || secondAdditionalRate == null) {
+    return null;
+  }
+  const ympePub = CPP_YMPE_PUBLISHED[year];
+  const yampePub = CPP_YAMPE_PUBLISHED[year];
+  const eiPub = EI_EMPLOYEE_PUBLISHED[year];
+  if (ympePub != null && yampePub != null && eiPub != null) {
+    return {
+      year,
+      ympe: ympePub,
+      yampe: yampePub,
+      basicExemption: CPP_YEARS_BASIC_EXEMPTION,
+      baseRate,
+      firstAdditionalRate,
+      secondAdditionalRate,
+      eiMaxInsurableEarnings: eiPub.maxInsurableEarnings,
+      eiRate: eiPub.rate,
+    };
+  }
+  const latestYmpe = Math.max(...Object.keys(CPP_YMPE_PUBLISHED).map(Number));
+  const latestYampe = Math.max(...Object.keys(CPP_YAMPE_PUBLISHED).map(Number));
+  const latestEi = Math.max(...Object.keys(EI_EMPLOYEE_PUBLISHED).map(Number));
+  const latest = Math.min(latestYmpe, latestYampe, latestEi);
+  // Only years after the published data are derived; never back-cast.
+  if (year <= latest) return null;
+  const ympe = floor100(CPP_YMPE_PUBLISHED[latest]! * Math.pow(1 + rate, year - latest));
+  const ei = EI_EMPLOYEE_PUBLISHED[latest]!;
+  return {
+    year,
+    ympe,
+    yampe: floor100(1.14 * ympe),
+    basicExemption: CPP_YEARS_BASIC_EXEMPTION,
+    baseRate,
+    firstAdditionalRate,
+    secondAdditionalRate,
+    eiMaxInsurableEarnings: floor100(ei.maxInsurableEarnings * Math.pow(1 + rate, year - latest)),
+    eiRate: ei.rate,
+    derivedFrom: latest,
+  };
+}
+
 /** The most recent tax year with published constants. */
 export const LATEST_TAX_YEAR = 2026;
 

@@ -606,5 +606,9 @@ describe("couple golden fixture", () => {
 // at $2,000 in law and no longer indexes.
 // E2 ratification 2026-08-25 (approved): 411408 -> 406524, -1.19%. Stage 1
 // (R-3) moved it to 411984; Stage 2 (R-2, opening-FMV base) did the rest.
-const COUPLE_GOLDEN = 406524;
+// Employee CPP and EI premiums 2026-12-07 (issue #129, owner-authorized
+// re-baseline): 406524 -> 405474, -0.26%. Person B is employed in 2026 only:
+// premiums of 2,823.75 and tax relief of 576.61 that year, then 473.23 less
+// tax in retirement on the slightly smaller portfolio.
+const COUPLE_GOLDEN = 405474;
 

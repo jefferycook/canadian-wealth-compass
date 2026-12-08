@@ -4,9 +4,9 @@ Maintained by whichever agent finds an issue. Purpose: ChatGPT, Claude and Lovab
 can all see current blockers without Jeff relaying them. Update the entry until it is
 resolved, then move it to **Resolved**.
 
-**Last updated:** CPP s.58(2) supported component calculation ratified (issue #98, spec Amendment CPP-5) · 2026-12-02
+**Last updated:** Employee CPP, CPP2 and EI premiums for Ontario employees (issue #129, spec Amendment PAY-1), with the owner-authorized re-baseline of the couple and accumulation anchors · 2026-12-07
 
-**Current anchors (of record): 203,811 / 406,524 / 1,759,813**, plus the
+**Current anchors (of record): 203,811 / 405,474 / 1,599,948**, plus the
 frozen-bracket single-filer variant at **282,373**, the Manitoba locked-in
 golden at **113,283** (terminal portfolio **131,458**) and the survivor golden
 at **274,815**. The survivor golden never moved in either E2 stage and is the
@@ -53,6 +53,26 @@ re-pinned exactly those six values and changed no engine code.
 
 
 ---
+
+## Issue #129 employee CPP, CPP2 and EI premiums: implemented and independently verified (Amendment PAY-1)
+
+The supported case is Ontario, employment income from `PersonInput.employ`,
+default contributions. Premiums are withheld from cash, enhanced contributions
+are deducted, and base CPP and EI earn the federal and Ontario credits.
+Evidence, hand-derived fixtures and the independent verification record are in
+`docs/PAYROLL-PREMIUMS-129-EVIDENCE.md`. The specification text is section 1.16.
+
+The owner authorized the re-baseline of exactly two anchors on 2026-12-07:
+couple 406,524.2587903573 to 405,474.4169965008, and accumulation
+1,759,813.2327766686 to 1,599,948.233602659. They are the only frozen plans
+with employment income. Every other protected value is unchanged. The values
+take effect through the owner's exact-SHA authorization of the head that
+carries them.
+
+`payroll.employeePremiumsOntario` is VERIFIED after independent re-derivation
+from the primary sources. Still open: the Canada employment amount is not
+modelled and is disclosed with every supported result; other provinces remain
+unsupported until verified from their own forms.
 
 ## Resolved — Ontario LIF maximum table was Appendix A shifted one age — FIXED 2026-08-21
 

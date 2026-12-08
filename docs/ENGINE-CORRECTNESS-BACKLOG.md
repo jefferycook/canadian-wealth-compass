@@ -457,3 +457,29 @@ of them is off by a year. Verify before Phase 1; no code change until verified.
   (+17,705, +3,172 of tax in that one year) rather than smoothing across
   adjacent years. Pre-existing solver behaviour that R-3 exposed rather than
   caused; not an E2 defect. Revisit when the draw solver is next opened.
+
+---
+
+## PAY-1 Employee CPP, CPP2 and EI premiums (issue #129): implemented for Ontario employees
+
+Before this change, `payroll.employeePremiums` was UNSUPPORTED and engaged in
+every year with employment income. Spendable cash was overstated, and advice
+was withheld for every employed household. Issue #129 implements the
+supported case: Ontario, `PersonInput.employ`, default contributions. It
+deducts the premiums from cash, deducts enhanced contributions under ITA
+s.60(e.1), and applies the federal and Ontario credits on base CPP and EI under
+ITA s.118.7 and ON428.
+
+Independently verified on 2026-12-07 (evidence file, section 11).
+
+Outstanding:
+
+* the Canada employment amount (ITA s.118(10)) is not modelled, so federal tax
+  for an employed person is overstated by about $210 in 2026. Disclosed with
+  every supported result; modelling it is a separate methodology change;
+* the Ontario low-income workers credit and the Canada workers benefit are not
+  modelled (the Ontario tax reduction is issue #101);
+* the month-by-month proration in the years of the 18th and 70th birthdays and
+  the year a CPP pension starts, the election to stop contributing at 65 to 69,
+  and more than one employer;
+* verifying BC and AB from their own provincial forms before either is added.

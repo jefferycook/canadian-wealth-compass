@@ -316,5 +316,9 @@ describe("engine integration", () => {
 // 1756006 -> 1759813, +0.22%. Tax rises in the 2026-2045 working years
 // (+$5,648.64) and falls in 2046-2071 (-$1,841.80) on the slightly smaller
 // portfolio. The couple, locked-in and survivor anchors did not move.
-const ACCUMULATION_GOLDEN = 1759813;
+// Employee CPP, CPP2 and EI premiums 2026-12-07 (issue #129, owner-authorized
+// re-baseline): 1759813 -> 1599948, -9.08%. Premiums of 278,367.28 over the
+// 2026-2047 working years lower tax there by 79,898.46 (deduction and
+// credits) and by 79,966.54 in retirement on the smaller portfolio.
+const ACCUMULATION_GOLDEN = 1599948;
 

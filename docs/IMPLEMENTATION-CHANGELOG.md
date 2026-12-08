@@ -917,3 +917,38 @@ the fractional-cent fixtures, each derived by hand from the statute) and
 ceiling, crossing 65, every fallback including the early starter, indexed
 and indexation-off modes, and unchanged plans without the record). Evidence:
 `docs/CPP-5-S58-2-IMPLEMENTATION-EVIDENCE.md`.
+
+---
+
+## Issue #129: Employee CPP, CPP2 and EI premiums (specification Amendment PAY-1)
+
+- Rules data (`taxYears.ts`, additions only): `CPP_YAMPE_PUBLISHED`, the
+  statutory CPP rates and basic exemption, `EI_EMPLOYEE_PUBLISHED` (outside
+  Quebec) and `getPayrollPremiumYear` with derived years. `CPP_YMPE_PUBLISHED`
+  is reused.
+- `employeePayrollPremiums` (`tax.ts`). `computeTax` takes premiums only as the
+  explicit `IncomeComponents.payroll` input; without it, the result is unchanged.
+- Projection: premiums withheld from cash, `payrollPremiums` and
+  `payrollPremiumEntries` on employment rows, `payrollDisclosures` on the
+  result, and new components `payroll.employeePremiumsOntario` (VERIFIED,
+  after independent verification) and `payroll.employeePremiumsPartYear`
+  (APPROXIMATE).
+  `payroll.employeePremiums` (UNSUPPORTED) now engages only for unsupported
+  cases.
+- Anchor changes, authorized by the owner on 2026-12-07 for these two anchors
+  only and applied with their exact restatements:
+  - couple 406,524.26 → 405,474.42 (−1,049.84);
+  - accumulation 1,759,813.23 → 1,599,948.23 (−159,865.00).
+  The other five F0-1 values are bit-identical. Reconciliation is in
+  `docs/PAYROLL-PREMIUMS-129-EVIDENCE.md` §9.
+- Independent verification (2026-12-07, a verifier other than the implementing
+  session): parameters, 2,112 premium cases, complete 2026 tax at seven incomes
+  and the first year of both re-baselined plans all agree with the engine
+  (evidence §11). It added one disclosed limitation: the Canada employment
+  amount is not modelled.
+- Order of deductions (raised by the independent Codex review): the enhanced
+  CPP deduction is taken before the year's RRSP claim, so no RRSP deduction is
+  claimed against income that deduction already removes (test PAY-20). No
+  anchor moves.
+- Canonical specification: Amendment PAY-1 (section 1.16, three rules-data
+  records, eight source rows).

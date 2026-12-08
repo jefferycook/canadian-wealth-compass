@@ -59,6 +59,11 @@ export interface PlanYearDetail {
   marginalRate: number;
   /** Cash flow */
   afterTax: number;
+  /**
+   * Issue #129: employee CPP, CPP2 and EI premiums withheld, already deducted
+   * from `afterTax`. Present only in a year with employment income.
+   */
+  payrollPremiums?: number;
   spendTarget: number;
   shortfall: number;
   contributions: number;
@@ -199,6 +204,7 @@ export function summarize(P: PlanResult): PlanOutput {
     averageRate: r.avgRate,
     marginalRate: r.margRate,
     afterTax: round(r.afterTax),
+    ...(r.payrollPremiums != null ? { payrollPremiums: round(r.payrollPremiums) } : {}),
     spendTarget: round(r.spendTarget),
     shortfall: round(r.shortfall),
     contributions: round(r.contribTotal),
@@ -251,6 +257,7 @@ export function summarize(P: PlanResult): PlanOutput {
         ...P.taxYearDisclosures,
         ...P.nonregDisclosures,
         ...P.lockedInDisclosures,
+        ...(P.payrollDisclosures ?? []),
       ]),
     ],
   };

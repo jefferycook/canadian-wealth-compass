@@ -104,6 +104,9 @@ function payrollPlan(): PlanInputs {
   const base = minimalPlan();
   return {
     ...base,
+    // Issue #129: Ontario premiums are now modelled, so this unsupported-case
+    // gate test uses a province whose premium credit is not verified.
+    tax: { ...base.tax, provinceKey: "BC" },
     people: [{ ...base.people[0]!, retAge: 65, employ: 80000 }],
   };
 }
@@ -422,12 +425,12 @@ describe("P0-GATE — live projection advice gates", () => {
 
     expect(raw[0]).toBeCloseTo(203810.54929381784, 6);
     expect(raw[1]).toBeCloseTo(282372.96093106666, 6);
-    expect(raw[2]).toBeCloseTo(406524.2587903573, 6);
-    expect(raw[3]).toBeCloseTo(1759813.2327766686, 6);
+    expect(raw[2]).toBeCloseTo(405474.4169965008, 6);
+    expect(raw[3]).toBeCloseTo(1599948.233602659, 6);
     expect(raw[4]).toBeCloseTo(113282.75217087875, 6);
     expect(raw[5]).toBeCloseTo(131458.02973093285, 6);
     expect(raw[6]).toBeCloseTo(274814.67627053545, 6);
-    expect(raw.map(Math.round)).toEqual([203811, 282373, 406524, 1759813, 113283, 131458, 274815]);
+    expect(raw.map(Math.round)).toEqual([203811, 282373, 405474, 1599948, 113283, 131458, 274815]);
   });
 
   it("P0G-12: E2-1 retention and defensive status remain frozen", () => {

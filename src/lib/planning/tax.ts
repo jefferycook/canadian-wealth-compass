@@ -5,9 +5,10 @@
  * calculation needs arrives as arguments.
  */
 
-import type { Bracket, ProvinceTax, TaxYear } from "./taxYears";
-import { getProvince } from "./taxYears";
+import type { Bracket, PayrollPremiumYear, ProvinceTax, TaxYear } from "./taxYears";
+import { EI_PREMIUM_REFUND_THRESHOLD, getProvince } from "./taxYears";
 import type {
+  EmployeePayrollPremiums,
   HouseholdTaxResult,
   IncomeComponents,
   TaxResult,
@@ -46,6 +47,74 @@ export function pensionCreditBase(inc: IncomeComponents): number {
 /** Total eligible pension income the T1032 50% allocation is measured on. */
 export function pensionSplittable(inc: IncomeComponents): number {
   return pensionAnyAge(inc) + pension65Plus(inc);
+}
+
+/* ------------------------------------------------------------------ */
+/* Issue #129: employee CPP, CPP2 and EI premiums                       */
+/* ------------------------------------------------------------------ */
+
+/** Dollars and cents, as the premiums are reported (T4 boxes 16, 16A, 18). */
+const cents = (v: number): number => Math.round(v * 100) / 100;
+
+/**
+ * CPP Act s.12(1)(a) and (d): contributory salary and wages exclude income
+ * received before age 18 and after age 70. The projection's ages are whole
+ * years, so the years in which a person turns 18 or 70 cannot be placed
+ * exactly; the engine treats them as full contributory years and discloses
+ * them as APPROXIMATE (`payroll.employeePremiumsPartYear`).
+ */
+export const CPP_CONTRIBUTORY_MIN_AGE = 18;
+export const CPP_CONTRIBUTORY_MAX_AGE = 70;
+
+/**
+ * Employee CPP, CPP2 and EI premiums on one year's employment income from one
+ * employer, outside Quebec, with no election to stop contributing.
+ *
+ * - Base:  CPP Act s.8(1): base rate x min(earnings - basic exemption, YMPE - basic exemption).
+ * - First additional: s.8(1.1): the same base at the first additional rate.
+ * - Second additional: s.8(1.2): rate x (min(earnings, YAMPE) - YMPE), floored at zero.
+ * - EI: EI Act s.67 and s.82(2): rate x min(earnings, maximum insurable
+ *   earnings); refunded in full, so zero here, when insurable earnings are
+ *   not more than $2,000 (s.96(4)).
+ *
+ * `age` is the projection's whole-year age. Outside 18-70 no CPP is payable
+ * (s.12(1)); EI has no age limit in s.67. Each amount is rounded to cents.
+ */
+export function employeePayrollPremiums(
+  employmentIncome: number,
+  age: number,
+  py: PayrollPremiumYear,
+): EmployeePayrollPremiums {
+  const earnings = Number.isFinite(employmentIncome) ? Math.max(0, employmentIncome) : 0;
+  const cppContributory = age >= CPP_CONTRIBUTORY_MIN_AGE && age <= CPP_CONTRIBUTORY_MAX_AGE;
+  const contributory = cppContributory
+    ? Math.max(0, Math.min(earnings - py.basicExemption, py.ympe - py.basicExemption))
+    : 0;
+  const additional = cppContributory
+    ? Math.max(0, Math.min(earnings, py.yampe) - py.ympe)
+    : 0;
+  const insurable = Math.min(earnings, py.eiMaxInsurableEarnings);
+  return {
+    cppBase: cents(py.baseRate * contributory),
+    cppFirstAdditional: cents(py.firstAdditionalRate * contributory),
+    cppSecondAdditional: cents(py.secondAdditionalRate * additional),
+    ei: earnings > EI_PREMIUM_REFUND_THRESHOLD ? cents(py.eiRate * insurable) : 0,
+  };
+}
+
+/** Total employee premiums: the cash withheld from pay. */
+export function payrollPremiumTotal(p: EmployeePayrollPremiums): number {
+  return p.cppBase + p.cppFirstAdditional + p.cppSecondAdditional + p.ei;
+}
+
+/** ITA s.60(e.1): enhanced (first and second additional) contributions, deducted from income. */
+export function enhancedCppDeduction(p: EmployeePayrollPremiums): number {
+  return Math.max(0, p.cppFirstAdditional) + Math.max(0, p.cppSecondAdditional);
+}
+
+/** ITA s.118.7 B(a) and (b): EI premiums plus base CPP contributions. */
+export function payrollCreditBase(p: EmployeePayrollPremiums): number {
+  return Math.max(0, p.cppBase) + Math.max(0, p.ei);
 }
 
 /** Progressive tax on an income across a bracket table. */
@@ -92,7 +161,12 @@ export function computeTax(
   const grossedDiv = inc.eligDiv * ty.divGrossUp;
   const deduction = Math.max(0, inc.rrspDeduction ?? 0);
   const gross = inc.ordinary + grossedDiv + inc.capGainsTaxable;
-  const taxable = Math.max(0, gross - deduction);
+  // Issue #129: premiums arrive only as explicit inputs. With none, every
+  // line below is evaluated exactly as before.
+  const payroll = inc.payroll;
+  const taxable = payroll
+    ? Math.max(0, gross - deduction - enhancedCppDeduction(payroll))
+    : Math.max(0, gross - deduction);
   const netIncome = taxable;
 
 
@@ -124,6 +198,8 @@ export function computeTax(
       ) * fedLow;
   }
   fedCred += Math.min(ty.fedPenAmt, creditBase) * fedLow;
+  // ITA s.118.7: appropriate percentage x (EI premiums + base CPP contributions).
+  if (payroll) fedCred += payrollCreditBase(payroll) * fedLow;
   fed = Math.max(0, fed - fedCred);
   fed = Math.max(0, fed - grossedDiv * ty.fedDivCredit);
 
@@ -139,6 +215,11 @@ export function computeTax(
       ) * provLow;
   }
   provCred += Math.min(prov.penAmt || 0, creditBase) * provLow;
+  // Form ON428 lines 58240 (from federal line 30800) and 58300 (from line
+  // 31200), credited at the Ontario rate of line 45. Only Ontario reaches
+  // this point with premiums: the projection passes none for any other
+  // province (issue #129, fail-closed).
+  if (payroll) provCred += payrollCreditBase(payroll) * provLow;
   provTax = Math.max(0, provTax - provCred);
 
   // Surtax applies to provincial tax, not to income. Issue #79, methodology
