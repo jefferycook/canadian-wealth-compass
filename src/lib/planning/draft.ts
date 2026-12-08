@@ -27,6 +27,7 @@ import type {
   ProvinceKey,
   WithdrawalStrategy,
 } from "./types";
+import type { HouseholdProfile } from "./profile/types";
 import { effectiveCurrentAge } from "./ages";
 import { getProvince, getTaxYear, LATEST_TAX_YEAR } from "./taxYears";
 
@@ -150,6 +151,14 @@ export interface PlanDraft {
   lumpSums: LumpSumInput[];
   hardAssets: HardAssetInput[];
   liabilities: LiabilityInput[];
+  /**
+   * Issue #130: optional, versioned household profile, stored as-is inside
+   * the saved draft JSON. Stored JSON is untrusted: read it only through
+   * `parseProfile`, which refuses an unrecognized `schemaVersion`.
+   * `normalizeDraft` never reads it, so engine inputs are identical with and
+   * without it.
+   */
+  profile?: HouseholdProfile;
 }
 
 /** Display names for the account types, used when a client leaves it blank. */
