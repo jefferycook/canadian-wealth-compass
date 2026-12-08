@@ -27,6 +27,7 @@ import type {
   ProvinceKey,
   WithdrawalStrategy,
 } from "./types";
+import type { HouseholdProfile } from "./profile/types";
 import { effectiveCurrentAge } from "./ages";
 import { getProvince, getTaxYear, LATEST_TAX_YEAR } from "./taxYears";
 
@@ -150,6 +151,22 @@ export interface PlanDraft {
   lumpSums: LumpSumInput[];
   hardAssets: HardAssetInput[];
   liabilities: LiabilityInput[];
+  /**
+   * Issue #130: optional, versioned household profile, stored as-is inside
+   * the saved draft JSON. Stored JSON is untrusted: read it only through
+   * `parseProfile`, which refuses an unrecognized `schemaVersion`.
+   * `normalizeDraft` never reads it, so engine inputs are identical with and
+   * without it.
+   */
+  profile?: HouseholdProfile;
+  /**
+   * Issue #130: the fingerprint of this draft's engine fields at the moment
+   * `profile` was stored (written only by `attachProfile`, profile/sync.ts).
+   * A stored profile is used only while this still matches, so a change to
+   * the draft that bypasses the profile cannot go unnoticed. `normalizeDraft`
+   * never reads it.
+   */
+  profileFingerprint?: string;
 }
 
 /** Display names for the account types, used when a client leaves it blank. */
