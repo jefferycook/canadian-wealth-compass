@@ -272,6 +272,11 @@ export const COMPONENT_STATUS_REGISTRY = {
         "recommendations are suppressed while that lookup participates.",
     },
   },
+  /**
+   * Issue #129: engaged only for an UNSUPPORTED case (a province other than
+   * Ontario, Quebec, or a year outside the rules data). Nothing is deducted
+   * and the specific reason is reported on the row (`payrollPremiums`).
+   */
   "payroll.employeePremiums": {
     status: "UNSUPPORTED",
     substitutive: false,
@@ -281,6 +286,41 @@ export const COMPONENT_STATUS_REGISTRY = {
         "Employee CPP, CPP2 and EI premiums are not deducted; spendable cash is " +
         "therefore overstated, and projection-derived recommendations are suppressed " +
         "while employment income is present.",
+    },
+  },
+  /**
+   * Issue #129: the supported case is Ontario, employment income entered as
+   * `PersonInput.employ`, default contributions. Premiums are deducted from
+   * cash and their federal and Ontario tax relief applied.
+   *
+   * STATUS: proposed by the implementing session and independently
+   * re-derived from the primary sources by a separate verifier on 2026-12-07
+   * (issue #129, "Independent verification"; record on pull request #145).
+   * VERIFIED takes effect only through the owner's exact-SHA authorization of
+   * the head that carries it. The limitations carried with every supported
+   * result are `PAYROLL_PREMIUM_LIMITATIONS`.
+   */
+  "payroll.employeePremiumsOntario": {
+    status: "VERIFIED",
+    substitutive: false,
+  },
+  /**
+   * Issue #129: a supported case in a year the whole-year age proxy cannot
+   * place exactly: the year a person turns 18 or 70 (CPP Act s.19(a)) or
+   * the year their CPP retirement pension becomes payable while employed
+   * (s.19(d)). The premium is calculated as for a full contributory year.
+   */
+  "payroll.employeePremiumsPartYear": {
+    status: "APPROXIMATE",
+    substitutive: false,
+    reason: {
+      code: "PAYROLL_PREMIUMS_PART_YEAR",
+      detail:
+        "In at least one projected year an employed person turns 18 or 70, or starts " +
+        "their CPP retirement pension. The law prorates the CPP basic exemption and " +
+        "contributions by month in that year; the projection works in whole years " +
+        "and charges a full year's contributions, so the premiums for that year may " +
+        "be overstated. Projection-derived recommendations are suppressed.",
     },
   },
 } as const satisfies Record<string, ComponentStatusDefinition>;
@@ -935,6 +975,68 @@ export interface IncomeComponents {
    * recovery tax are measured against.
    */
   rrspDeduction?: number;
+  /**
+   * Issue #129: employee CPP, CPP2 and EI premiums for the year, calculated by
+   * `employeePayrollPremiums` and passed explicitly. Absent means none: the
+   * tax is then exactly what it was before this field existed.
+   */
+  payroll?: EmployeePayrollPremiums;
+}
+
+/**
+ * Issue #129: limitations carried with every supported premium result. Not
+ * removable by any user input.
+ */
+export const PAYROLL_PREMIUM_LIMITATIONS = [
+  "Employment income is assumed to be pensionable employment under the Canada Pension Plan and insurable employment under the Employment Insurance Act.",
+  "All employment income in a year is assumed to come from one employer; overpayments from several employers are neither modelled nor refunded.",
+  "No election to stop contributing to the CPP is assumed: a worker aged 65 to 69 who receives a CPP retirement pension is assumed to keep contributing.",
+  "The post-retirement benefit earned by contributions made after the CPP retirement pension starts is not modelled.",
+  // Added by the independent verification of 2026-12-07 (issue #129): a
+  // complete return for an employee also claims this federal credit, which
+  // the engine has never modelled. Disclosed with every supported result
+  // until it is modelled.
+  "The Canada employment amount, a federal tax credit for employees, is not modelled, so federal tax is overstated by a small amount for each employed person (about $210 in 2026).",
+] as const;
+
+/** Issue #129: why a person's premiums were not deducted in a year. */
+export type PayrollUnsupportedCode =
+  "QUEBEC_QPP_QPIP_NOT_MODELLED" | "PROVINCE_CREDIT_NOT_VERIFIED" | "YEAR_NOT_IN_RULES_DATA";
+
+/** Issue #129: one employed person's premium outcome for one projection year. */
+export type PayrollPremiumRowEntry =
+  | {
+      personIndex: number;
+      status: "computed";
+      employmentIncome: number;
+      premiums: EmployeePayrollPremiums;
+      /** Cash withheld: the sum of the four premiums. */
+      total: number;
+      /** ITA s.60(e.1) deduction: first plus second additional contributions. */
+      enhancedDeduction: number;
+      /** ITA s.118.7 credit base: base CPP plus EI. */
+      creditBase: number;
+      /** True when the whole-year age proxy makes this a part-year case. */
+      partYear: boolean;
+    }
+  | {
+      personIndex: number;
+      status: "unsupported";
+      employmentIncome: number;
+      reasonCode: PayrollUnsupportedCode;
+      reason: string;
+    };
+
+/** Issue #129: one person's employee premiums for one year, in dollars. */
+export interface EmployeePayrollPremiums {
+  /** CPP Act s.8(1) base contribution: credit base, ITA s.118.7 B(b). */
+  cppBase: number;
+  /** CPP Act s.8(1.1) first additional contribution: deductible, ITA s.60(e.1). */
+  cppFirstAdditional: number;
+  /** CPP Act s.8(1.2) second additional contribution: deductible, ITA s.60(e.1). */
+  cppSecondAdditional: number;
+  /** EI Act s.67 employee premium: credit base, ITA s.118.7 B(a). */
+  ei: number;
 }
 
 
@@ -1052,6 +1154,18 @@ export interface ProjectionRow {
    * record; absent otherwise, so plans without the record are unchanged.
    */
   cppSurvivorS58?: CppSurvivorS58RowEntry[];
+  /**
+   * Issue #129: household employee CPP, CPP2 and EI premiums withheld this
+   * year (supported cases only), already deducted from `afterTax`. Present
+   * only in a year with employment income (zero when every employed case is
+   * unsupported), so a plan without employment is unchanged byte for byte.
+   */
+  payrollPremiums?: number;
+  /**
+   * Issue #129: per-person premium outcome. Present only in a year with
+   * employment income; a year without it carries no key at all.
+   */
+  payrollPremiumEntries?: PayrollPremiumRowEntry[];
 }
 
 /** CPP-5: a stated limitation of the s.58(2) component result. */
@@ -1150,6 +1264,12 @@ export interface ProjectionResult {
   taxYearDisclosures: string[];
   /** Batch 0D. Non-registered distribution/ACB notices (e.g. ROC through zero). */
   nonregDisclosures: string[];
+  /**
+   * Issue #129: payroll-premium limitations (every supported result) and the
+   * named reasons for any unsupported case. Present only when non-empty, so a
+   * plan without employment income is unchanged byte for byte.
+   */
+  payrollDisclosures?: string[];
   /**
    * Registry-backed rule components. VALID-2 includes the pre-existing VALID-1
    * components plus locked-in, derived-tax-year, estate, age-basis and payroll

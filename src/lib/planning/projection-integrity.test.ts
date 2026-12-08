@@ -489,11 +489,15 @@ describe("Batch 0D [C] — contributions are a use of cash, not free money", () 
     // The conservation inequality. Under the old behaviour `total` was
     // `grossCash - tax - baseSpend` PLUS the 15,000 contribution, so this
     // failed by exactly the contributed amount.
-    expect(total).toBeLessThanOrEqual(grossCash - row.tax - baseSpend + 0.01);
+    // Issue #129: employee CPP, CPP2 and EI premiums are withheld from pay in
+    // this Ontario plan, so they never reach spendable cash either.
+    const premiums = row.payrollPremiums ?? 0;
+    expect(premiums).toBeGreaterThan(0);
+    expect(total).toBeLessThanOrEqual(grossCash - row.tax - premiums - baseSpend + 0.01);
 
     // And it is tight, not merely satisfied by the household hoarding cash:
     // the surplus is fully deployed.
-    expect(total).toBeCloseTo(grossCash - row.tax - baseSpend, 0);
+    expect(total).toBeCloseTo(grossCash - row.tax - premiums - baseSpend, 0);
   });
 
   it("reduces the sweep one-for-one when a contribution is added", () => {

@@ -125,6 +125,9 @@ describe("VALID-2 — universal component-status coverage", () => {
     const base = minimalPlan();
     const plan: PlanInputs = {
       ...base,
+      // Issue #129: Ontario premiums are now modelled; this unsupported-case
+      // test uses a province whose premium credit is not verified.
+      tax: { ...base.tax, provinceKey: "BC" },
       people: [{ ...base.people[0]!, retAge: 65, employ: 80000 }],
     };
     const P = runPlan(plan, { startYear: 2026 });
@@ -327,10 +330,10 @@ describe("VALID-2 — universal component-status coverage", () => {
     ).toBe(282373);
     expect(
       Math.round(lifetimeTax(projection(coupleGoldenFixturePlan(), { startYear: 2026 }))),
-    ).toBe(406524);
+    ).toBe(405474);
     expect(
       Math.round(lifetimeTax(runPlan(accumulationGoldenFixturePlan(), { startYear: 2026 }))),
-    ).toBe(1759813);
+    ).toBe(1599948);
     expect(Math.round(lifetimeTax(locked))).toBe(113283);
     expect(Math.round(locked.rows[locked.rows.length - 1]!.totalPortfolio)).toBe(131458);
     expect(

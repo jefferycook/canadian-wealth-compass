@@ -1,7 +1,7 @@
 # Canonical Financial Planning Engine Specification
 ### Canadian Retirement, Tax & Decumulation Engine — **v1.2 FINAL (implementation specification)**
 
-> **Document revision: v1.2 FINAL + Errata 1–6 + Amendment CPP-5.** Erratum 1 (bridge benefits) · Erratum 2 (opening-year room semantics) · Erratum 3 (spousal-RRSP scope) · Erratum 4 (Saskatchewan scope + component-level rule status) · Erratum 5 (transferee pension credit) · Erratum 6 (CPP survivor age rule after 2018) · Amendment CPP-5 (s.58(2) component calculation, ratified 2026-12-02). Synced to the Lovable project 2026-08-21. **If you are implementing from this document, confirm it contains "Erratum 4" and "§13.2a" — an older copy will misdirect Batch 0C.**
+> **Document revision: v1.2 FINAL + Errata 1–6 + Amendments CPP-5 and PAY-1.** Erratum 1 (bridge benefits) · Erratum 2 (opening-year room semantics) · Erratum 3 (spousal-RRSP scope) · Erratum 4 (Saskatchewan scope + component-level rule status) · Erratum 5 (transferee pension credit) · Erratum 6 (CPP survivor age rule after 2018) · Amendment CPP-5 (s.58(2) component calculation, ratified 2026-12-02) · Amendment PAY-1 (employee CPP, CPP2 and EI premiums, issue #129). Synced to the Lovable project 2026-08-21. **If you are implementing from this document, confirm it contains "Erratum 4" and "§13.2a" — an older copy will misdirect Batch 0C.**
 
 **Status: FINAL.** This document supersedes v1.0 and v1.1 and is the specification handed to the development team. No further audit round is recommended; the open items below are *implementation* work, not further investigation.
 
@@ -23,6 +23,7 @@
 |---|---|
 | v1.0 | Initial audit + specification. |
 | v1.1 | Corrected the pension-splitting **double-50% cap** (search reached only 25% of eligible pension) to **[C]**; stated province-table coverage precisely (ON/BC/AB/CUSTOM only; other keys **throw**); added Appendix B second-pass verification of every `[ok]`. |
+| **v1.2 FINAL + Amendment PAY-1 (employee CPP, CPP2 and EI premiums)** | Issue #129. Ratified by the owner's exact-SHA authorization of the merge that carries this text, under the single-approval process the owner set on 2026-12-07. Adds **§1.16**: for an employed person in Ontario, employee CPP, CPP2 and EI premiums are calculated from published parameters, withheld from spendable cash, and given their tax relief (the ITA s.60(e.1) deduction, and the s.118.7 and Ontario credits on base CPP and EI). Adds three rules-data records to §13.2 and eight source rows to §13.3. **Status:** the supported Ontario case is **VERIFIED**, after a verifier other than the implementing session re-derived it from the primary sources on 2026-12-07; transition years are **APPROXIMATE**; other provinces, Quebec and years before 2025 stay **UNSUPPORTED** and deduct nothing. **Protected totals:** two only are re-baselined, the couple and accumulation anchors of F0-1, because they are the only frozen plans with employment income (couple 406,524.26 to 405,474.42; accumulation 1,759,813.23 to 1,599,948.23). Every other protected value is unchanged. **Limitation carried with every result:** the Canada employment amount (ITA s.118(10)) is not modelled, so federal tax for an employed person is overstated by the lowest federal rate times that amount (about $210 in 2026). See §1.16. |
 | **v1.2 FINAL + Amendment CPP-5 (s.58(2) component calculation)** | Ratified by the owner on 2026-12-02 (issue #98). Adds to §4.4 the component-by-component survivor's pension under **s.58(2)(a) and (c)** for a couple in which both spouses carry an explicit CPP component record, with its fail-closed cases, its disclosed planning approximation and its stated limitations; adds two rules-data records to §13.2 (`cpp.ympe`, `cpp.mpea`) and three source rows to §13.3. The component is **APPROXIMATE** and blocks advice and automatic selection. No VERIFIED flag, golden anchor or protected total changes, and a plan without component records is unchanged. **This completes the supported calculation only.** The legacy `cppCombinedMax − ownCpp` placeholder stays **OPEN [C]** for every plan without component records, and the remaining statutory coverage gaps (s.46(5), s.58(2)(b) and (d), negative ceiling room, ceiling years before 2026, payment rounding, and a confirmed numeric case for VERIFIED) are tracked in issue #125. See §4.4. |
 | **v1.2 FINAL + Erratum 6 (CPP survivor age rule after 2018)** | Narrow §4.4 correction, verified against the Canada Pension Plan and approved by the owner on 2026-12-01. No other methodology change. v1.2 as issued stated the survivor age rule that applied before 2019: no pension under 35, and a 1/120-per-month reduction for ages 35–44. For any month **after December 2018** the Act has no age exclusion and no age reduction for a survivor under 65 (**s.44(1)(d)(ii)** and **s.58(1)(a.1)**, enacted by S.C. 2018, c. 12, ss. 372 and 383). The engine now applies the old rule only for a payable year of 2018 or earlier, behind `CPP_SURVIVOR_LEGACY_AGE_RULE_LAST_YEAR`. **Scope is s.58(1) only.** The combined retirement-plus-survivor calculation under **s.58(2)** is unchanged and remains **OPEN [C]** (§13.2a). No golden anchor moved, because no protected fixture has a survivor under 45. See §4.4. |
 | **v1.2 FINAL + Erratum 5 (transferee pension credit)** | Batch 0A correction, verified against CRA. A single scalar `pensionEligible` cannot express the receiving spouse's independent age test, so a transferee was earning the $2,000 credit on split RRIF income regardless of their own age. `pensionEligible` splits into `pensionEligibleAnyAge` and `pensionEligible65Plus`; the transferee's credit applies their own age test. Implemented 2026-08-21; the couple golden anchor did **not** move, because in that fixture the transferor's any-age RPP pension already exceeds the pension amount the transferee can absorb — a cap result, not evidence that the correction is inert. See §1.5 Erratum 5. |
@@ -322,6 +323,32 @@ Several credits and the OAS clawback are legally driven by **net income** (line 
 - **v1.2 escalation:** this proxy is not confined to a displayed number — it is the **tie-break that selects the client's withdrawal strategy** in `runPlan()`. See §7.8 for the mechanism and the direction of the resulting bias.
 - **Recommended:** At each death year, run a real terminal return: add remaining registered FMV (net of spousal rollover) to that year's income and tax it through `computeTax`; realize non-reg embedded gains via deemed disposition; TFSA at par; subtract from the estate. On the first death with a spouse, apply the rollover (no terminal tax on rolled assets) — which both engines already do for *balances*; extend it to *tax*.
 - **Tests:** single person dying at 90 with a $500k RRIF shows a large terminal-year tax spike, not a flat 38%; couple, first death → near-zero incremental tax (rollover), second death → full inclusion; TFSA never taxed at death.
+
+## 1.16 Employee CPP, CPP2 and EI premiums [ok for Ontario employees; Amendment PAY-1]
+
+- **Goal:** The cash an employee actually receives, and the tax relief attached to the premiums withheld from pay.
+- **Scope:** A living person with employment income (`PersonInput.employ`) in a projection year, in **Ontario**, with default contributions. Self-employment, the Quebec plans, more than one employer and an election to stop contributing are not modelled (see Limitations).
+- **Formula (each amount rounded to cents):**
+  - contributory earnings = max(0, min(earnings − basic exemption, YMPE − basic exemption)), and zero outside ages 18 to 70 (CPP Act s.12(1)(a) and (d));
+  - base contribution = base rate × contributory earnings (s.8(1));
+  - first additional contribution = first additional rate × contributory earnings (s.8(1.1));
+  - second additional contribution = second additional rate × max(0, min(earnings, YAMPE) − YMPE) (s.8(1.2));
+  - EI premium = EI rate × min(earnings, maximum insurable earnings), and zero when earnings are not more than $2,000, because the premium is then refunded in full (EI Act ss.67, 82(2) and 96(4)).
+- **Parameters:** published values only for 2025 to 2027 (§13.2 records `cpp.ympe`, `cpp.yampe`, `cpp.employeeRates` and `ei.employee.outsideQuebec`). The base rate is 4.95% to 2026 and 4.75% from 2027. The first additional rate is 1.0%, the second additional rate is 4.0%, and the basic exemption is $3,500.
+- **Derived years (after the latest published year):** the YMPE and the EI maximum are projected from the latest published values at the plan's indexation rate and rounded down to a multiple of $100. The YAMPE is 1.14 × that YMPE, rounded down to $100 (s.18.1). The contribution rates are the statutory ones, and the EI rate is held at the latest published rate. These years are **APPROXIMATE** through the existing `taxYear.derived` component.
+- **Cash:** the total of the four amounts is withheld from pay. It reduces `afterTax`, the surplus available to save, and `cashflowView`.
+- **Tax:** the first and second additional contributions are deducted in computing income (ITA s.60(e.1)), so they reduce net and taxable income. The base contribution plus the EI premium earns a non-refundable credit at the lowest federal rate (ITA s.118.7) and at the lowest Ontario rate (Form ON428, lines 58240 and 58300). `computeTax` receives premiums only as the explicit `IncomeComponents.payroll` input. Without that input its result is unchanged.
+- **Order of deductions:** the s.60(e.1) deduction is taken before the year's RRSP deduction claim (§2), so the claim is limited to the fixed ordinary income that remains after it. An RRSP deduction is never claimed against income the CPP deduction already removes; the unclaimed amount stays in the undeducted carry-forward.
+- **Status:** `payroll.employeePremiumsOntario` is **VERIFIED**. A year in which the person is 18 or 70, or starts a CPP retirement pension while employed, also engages `payroll.employeePremiumsPartYear` (**APPROXIMATE**): the law prorates that year by month and the engine charges a full year. Every other case deducts nothing and engages `payroll.employeePremiums` (**UNSUPPORTED**) with a named reason: `PROVINCE_CREDIT_NOT_VERIFIED` (another province), `QUEBEC_QPP_QPIP_NOT_MODELLED` or `YEAR_NOT_IN_RULES_DATA` (a year before 2025).
+- **Limitations carried with every supported result:**
+  - employment is assumed to be pensionable and insurable;
+  - all employment income is assumed to come from one employer;
+  - no election to stop contributing is assumed, so a worker aged 65 to 69 who receives a CPP retirement pension keeps contributing;
+  - the post-retirement benefit earned by those contributions is not modelled;
+  - **the Canada employment amount (ITA s.118(10)) is not modelled.** Federal tax is therefore overstated by the lowest federal rate times the lesser of that amount and the person's employment income: $1,501 and about $210 for 2026.
+- **Tests:** `payroll-premiums.test.ts`: hand-derived fixtures at each threshold, the age boundaries, two earners in one household, a complete first-year reconciliation for an Ontario employee, a plan without employment unchanged, the order of the CPP deduction and the RRSP claim, and the advice gate for supported and unsupported cases.
+- **Independent verification (2026-12-07):** a verifier other than the implementing session re-derived, from the CRA and Justice Laws sources in §13.3 and without the implementing session's fixtures: the yearly parameters; the premium formulas across 2,112 combinations of year, earnings and age; the complete 2026 federal and Ontario tax of an Ontario employee at seven incomes, with and without premiums; and the first-year effect on both re-baselined plans. Every figure agreed with the engine. The record is on pull request #145 and in `docs/PAYROLL-PREMIUMS-129-EVIDENCE.md`.
+
 ---
 
 # 2. REGISTERED ACCOUNTS
@@ -1317,6 +1344,50 @@ component path, each in the `RuleRecord` shape:
 
 The flat rate continues to come from the existing `cppSurvFlat` record.
 
+**PAY-1 rules-data records (employee CPP, CPP2 and EI premiums, §1.16).** Three
+published-value records, each in the `RuleRecord` shape. The YMPE is the
+existing `cpp.ympe` record above and is not repeated:
+
+```
+{ jurisdiction: "FED", domain: "payroll", key: "cpp.yampe",
+  effective: { fromYear: 2024, toYear: 2027 },
+  value: { 2024: 73200, 2025: 81200, 2026: 85000, 2027: 87400 },
+  source: { title: "Second additional CPP (CPP2) contribution rates and maximums",
+            publisher: "Canada Revenue Agency", tier: 1,
+            url: "https://www.canada.ca/en/revenue-agency/services/tax/businesses/topics/payroll/calculating-deductions/making-deductions/second-additional-cpp-contribution-rates-maximums.html" },
+  verifiedDate: "2026-12-07", status: "VERIFIED",
+  notes: "Published values only. A later year is 1.14 x YMPE rounded down to
+          $100 (Canada Pension Plan s.18.1), APPROXIMATE through
+          taxYear.derived." }
+
+{ jurisdiction: "FED", domain: "payroll", key: "cpp.employeeRates",
+  effective: { fromYear: 2025 },
+  value: { base: "4.95% for 2003 to 2026; 4.75% for 2027 and later",
+           firstAdditional: "1.0% for 2023 and later",
+           secondAdditional: "4.0% for 2024 and later",
+           basicExemption: 3500 },
+  source: { title: "T4127 Payroll Deductions Formulas, 124th edition; Canada Pension Plan, Schedules 1 and 2 and s.20(2)",
+            publisher: "Canada Revenue Agency; Justice Laws", tier: 1,
+            url: "https://www.canada.ca/en/revenue-agency/services/forms-publications/payroll/t4127-payroll-deductions-formulas/t4127-jan/t4127-jan-payroll-deductions-formulas-computer-programs.html" },
+  verifiedDate: "2026-12-07", status: "VERIFIED",
+  notes: "The CRA rate table shows the combined employee rate: 5.95% for 2026
+          and 5.75% for 2027. T4127 gives the 2027 split: base 0.0475
+          (maximum 3,477.00) and first additional 0.0100 (maximum 732.00)." }
+
+{ jurisdiction: "FED", domain: "payroll", key: "ei.employee.outsideQuebec",
+  effective: { fromYear: 2025, toYear: 2027 },
+  value: { 2025: { maxInsurableEarnings: 65700, rate: 0.0164 },
+           2026: { maxInsurableEarnings: 68900, rate: 0.0163 },
+           2027: { maxInsurableEarnings: 70800, rate: 0.0164 } },
+  source: { title: "EI premium rates and maximums",
+            publisher: "Canada Revenue Agency", tier: 1,
+            url: "https://www.canada.ca/en/revenue-agency/services/tax/businesses/topics/payroll/payroll-deductions-contributions/employment-insurance-ei/ei-premium-rates-maximums.html" },
+  verifiedDate: "2026-12-07", status: "VERIFIED",
+  notes: "A later year: the maximum is projected at the plan's indexation rate
+          and rounded down to $100, and the rate is held at the latest
+          published rate (APPROXIMATE through taxYear.derived)." }
+```
+
 **Status semantics — these drive UI behaviour, not just documentation:**
 
 - **VERIFIED** — checked against a tier-1/2 source on `verifiedDate`. Displayed normally.
@@ -1358,6 +1429,14 @@ Sources consulted directly while producing v1.0–v1.2 (tier 1/2 unless noted):
 | CPP s.58(2)(a) and (c): component-by-component survivor's pension, 40% offsets, base-only MPEA ceiling, flat rate outside the base minimum | Canada Pension Plan s.58(2), (3), (3.1), (3.4); s.46(1), (5); s.45(2), Justice Laws (current to 2026-11-12) | Dec 2026 |
 | Maximum Pensionable Earnings Average = average of YMPE for the year and the four previous years (after 1998, born after 1932) | Canada Pension Plan s.42(1), Justice Laws | Dec 2026 |
 | YMPE 2022 $64,900; 2023 $66,600; 2024 $68,500; 2025 $71,300; 2026 $74,600; 2027 $76,700 | CRA, CPP contribution rates, maximums and exemptions | Dec 2026 |
+| CPP employee contributions 2025 to 2027: $3,500 basic exemption; combined employee rate 5.95% (2025 and 2026) and 5.75% (2027); maximums $4,034.10, $4,230.45 and $4,209.00 | CRA, CPP contribution rates, maximums and exemptions (page modified 2026-11-09) | Dec 2026 |
+| CPP2 2024 to 2027: YAMPE $73,200, $81,200, $85,000 and $87,400; rate 4%; maximums $188, $396, $416 and $428 | CRA, Second additional CPP (CPP2) contribution rates and maximums (page modified 2026-11-09) | Dec 2026 |
+| 2027 split of the CPP rate: base 4.75% (maximum $3,477.00) and first additional 1.00% (maximum $732.00), after the base rate reduction from 9.90% to 9.50% for employee and employer combined; credit factor 0.0475/0.0575; enhanced-contribution deduction F5 = C × (0.0100/0.0575) + C2; lowest federal rate 14% | CRA, T4127 Payroll Deductions Formulas, 124th edition, effective 2027-01-01 | Dec 2026 |
+| EI outside Quebec 2025 to 2027: maximum insurable earnings $65,700, $68,900 and $70,800; employee rate 1.64%, 1.63% and 1.64%; maximum premium $1,077.48, $1,123.07 and $1,161.12 | CRA, EI premium rates and maximums | Dec 2026 |
+| The credit covers EI premiums and the employee's contribution under CPP s.8(1), which is the base contribution; contributions under CPP s.8(1.1) and (1.2), the enhanced contributions, are deducted in computing income | Income Tax Act s.118.7 and s.60(e.1), Justice Laws | Dec 2026 |
+| CPP contributory earnings exclude income before age 18, after age 70, and after 65 when a retirement pension is payable and the person elects; EI premiums are refunded in full when insurable earnings are not more than $2,000 | Canada Pension Plan s.12(1); Employment Insurance Act s.96(4), Justice Laws | Dec 2026 |
+| Ontario credit for CPP contributions and EI premiums at the lowest Ontario rate, 5.05%: Form ON428 lines 58240 and 58300, and payroll formula K2P | CRA, Form ON428 (2025); T4127, 124th edition | Dec 2026 |
+| Canada employment amount: $1,501 for 2026 and $1,540 for 2027, credited at the lowest federal rate. **Not modelled** (limitation in §1.16) | CRA, Indexation adjustment for personal income tax and benefit amounts; T4127, 124th edition | Dec 2026 |
 
 **Everything not listed above or in §13.3a is CONST-UNVERIFIED for the purposes of this document.** The *mechanisms* are verified; those remaining *numbers* are inherited from the codebases' own comments. Reconciling each to a tier-1/2 source with a `verifiedDate` is Phase 0/Phase 2 work and a launch blocker (§11.4).
 

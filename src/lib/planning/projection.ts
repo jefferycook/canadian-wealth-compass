@@ -30,15 +30,29 @@ import {
   decomposeReturn,
   resolveYields,
 } from "./nonreg";
-import { approxMarginal, householdTax } from "./tax";
 import {
+  approxMarginal,
+  employeePayrollPremiums,
+  enhancedCppDeduction,
+  householdTax,
+  payrollCreditBase,
+  payrollPremiumTotal,
+} from "./tax";
+import {
+  getPayrollPremiumYear,
   getTaxYear,
   indexationFactor,
   LATEST_TAX_YEAR,
   type TaxYear,
 } from "./taxYears";
 import { strategyOrder } from "./strategy";
-import { bridgeIsPensionEligible } from "./types";
+import {
+  bridgeIsPensionEligible,
+  PAYROLL_PREMIUM_LIMITATIONS,
+  type EmployeePayrollPremiums,
+  type PayrollPremiumRowEntry,
+  type PayrollUnsupportedCode,
+} from "./types";
 import {
   PersonRoomLedger,
   spousalRrspDisclosure,
@@ -322,6 +336,8 @@ export function projection(
   const lockedInDisclosures = new ComponentDisclosureCollector();
   const taxYearDisclosures = new ComponentDisclosureCollector();
   const nonregDisclosures = new Set<string>();
+  /** Issue #129: payroll-premium limitations and unsupported-case reasons. */
+  const payrollDisclosures = new Set<string>();
   /** The most recent closed year of each person's ledger. */
   let lastClosedRoom: PersonRoomYear[] = [];
   const roomValidationErrors = ledgers.flatMap((l) => l.validationErrors);
@@ -1220,6 +1236,64 @@ export function projection(
       }
     }
 
+    /* --- Issue #129: employee CPP, CPP2 and EI premiums, per person --- */
+    // Supported: Ontario, employment income from `PersonInput.employ`, default
+    // contributions. Any other case deducts nothing and engages the
+    // UNSUPPORTED `payroll.employeePremiums` component exactly as before,
+    // with its specific reason on the row.
+    const payrollEntries: PayrollPremiumRowEntry[] = [];
+    const payrollBy: (EmployeePayrollPremiums | undefined)[] = people.map(() => undefined);
+    let payrollSupportedThisRow = false;
+    let payrollUnsupportedThisRow = false;
+    let payrollPartYearThisRow = false;
+    const payrollYear = getPayrollPremiumYear(yr, idxRate);
+    P.forEach((pp, i) => {
+      if (!alive[i] || !(pp.employInc > 0)) return;
+      let code: PayrollUnsupportedCode | null = null;
+      let reason = "";
+      if (provinceKey === "QC") {
+        code = "QUEBEC_QPP_QPIP_NOT_MODELLED";
+        reason =
+          "Quebec employment is covered by the Quebec Pension Plan and the Quebec Parental Insurance Plan, which this projection does not model; no payroll premiums are deducted.";
+      } else if (provinceKey !== "ON") {
+        code = "PROVINCE_CREDIT_NOT_VERIFIED";
+        reason = `The provincial tax credit for CPP contributions and EI premiums has not been verified for ${provinceKey}; no payroll premiums are deducted for this province.`;
+      } else if (!payrollYear) {
+        code = "YEAR_NOT_IN_RULES_DATA";
+        reason = `CPP and EI premium parameters for ${yr} are not in the rules data; no payroll premiums are deducted for that year.`;
+      }
+      if (code || !payrollYear) {
+        payrollUnsupportedThisRow = true;
+        payrollDisclosures.add(reason);
+        payrollEntries.push({
+          personIndex: i,
+          status: "unsupported",
+          employmentIncome: pp.employInc,
+          reasonCode: code ?? "YEAR_NOT_IN_RULES_DATA",
+          reason,
+        });
+        return;
+      }
+      const prem = employeePayrollPremiums(pp.employInc, pp.age, payrollYear);
+      const cppStartsThisYear = people[i]!.cpp.amt > 0 && pp.age === people[i]!.cpp.age;
+      const partYear =
+        pp.age === 18 || pp.age === 70 || (cppStartsThisYear && pp.age >= 18 && pp.age <= 70);
+      payrollSupportedThisRow = true;
+      if (partYear) payrollPartYearThisRow = true;
+      payrollBy[i] = prem;
+      for (const l of PAYROLL_PREMIUM_LIMITATIONS) payrollDisclosures.add(l);
+      payrollEntries.push({
+        personIndex: i,
+        status: "computed",
+        employmentIncome: pp.employInc,
+        premiums: prem,
+        total: payrollPremiumTotal(prem),
+        enhancedDeduction: enhancedCppDeduction(prem),
+        creditBase: payrollCreditBase(prem),
+        partYear,
+      });
+    });
+
     // Per-person fixed (non-discretionary) pieces. Non-registered interest and
     // dividends are taxable but reinvested, so they are income without cash.
     //
@@ -1268,7 +1342,10 @@ export function projection(
           rrifEligibleCash +
           rrspNonEligibleCash +
           p.schedTfsaCash +
-          p.schedNonregCash,
+          p.schedNonregCash -
+          // Issue #129: premiums are withheld from pay, so they never reach
+          // spendable cash. Subtracting zero changes nothing for anyone else.
+          (payrollBy[i] ? payrollPremiumTotal(payrollBy[i]!) : 0),
       };
     });
 
@@ -1279,8 +1356,18 @@ export function projection(
     // independently of the discretionary draw, so the deduction does not move
     // while the draw solver iterates. Unclaimed contributions stay in the
     // undeducted carry-forward and remain deductible in a later year.
+    //
+    // Issue #129: the enhanced CPP deduction (ITA s.60(e.1)) is taken first,
+    // so the RRSP claim is measured against the income that remains. Claiming
+    // an RRSP deduction against dollars the CPP deduction already removes
+    // would use up carry-forward for no tax saving. Subtracting zero changes
+    // nothing for a person with no premiums.
     const rrspDeductions = fixed.map((f, i) =>
-      alive[i] ? (ledgers[i]?.claimRrspDeduction(Math.max(0, f.ordinary)) ?? 0) : 0,
+      alive[i]
+        ? (ledgers[i]?.claimRrspDeduction(
+            Math.max(0, f.ordinary - (payrollBy[i] ? enhancedCppDeduction(payrollBy[i]!) : 0)),
+          ) ?? 0)
+        : 0,
     );
 
 
@@ -1350,6 +1437,8 @@ export function projection(
         // Deducted this year. It reduces the net-income base that the
         // BPA/age-credit phase-outs and the OAS recovery tax are measured on.
         rrspDeduction: rrspDeductions[i] ?? 0,
+        // Issue #129: explicit premium inputs, supported cases only.
+        ...(payrollBy[i] ? { payroll: payrollBy[i] } : {}),
       }));
 
 
@@ -1498,9 +1587,9 @@ export function projection(
       rowComponentTracker.engage("rrif.establishmentYearAmbiguousStart");
     }
     if (transferRetentionThisRow) rowComponentTracker.engage("rrif.transferRetention");
-    if (alive.some((isAlive, i) => isAlive && raw[i]!.employInc > 0)) {
-      rowComponentTracker.engage("payroll.employeePremiums");
-    }
+    if (payrollUnsupportedThisRow) rowComponentTracker.engage("payroll.employeePremiums");
+    if (payrollSupportedThisRow) rowComponentTracker.engage("payroll.employeePremiumsOntario");
+    if (payrollPartYearThisRow) rowComponentTracker.engage("payroll.employeePremiumsPartYear");
     const rowComponents = rowComponentTracker.entries();
     runComponentTracker.merge(rowComponents);
     const ownValidity = validityFromComponents(rowComponents);
@@ -1571,6 +1660,15 @@ export function projection(
       portfolioEmpty: totalPortfolio <= 1,
       portfolioExhausted: totalPortfolio <= 1 && everHadPortfolio,
       ...(s58Entries.length > 0 ? { cppSurvivorS58: s58Entries } : {}),
+      ...(payrollEntries.length > 0
+        ? {
+            payrollPremiums: payrollEntries.reduce(
+              (t, e) => t + (e.status === "computed" ? e.total : 0),
+              0,
+            ),
+            payrollPremiumEntries: payrollEntries,
+          }
+        : {}),
     });
     if (totalPortfolio > 1) everHadPortfolio = true;
   }
@@ -1591,6 +1689,7 @@ export function projection(
     lockedInDisclosures: lockedInDisclosures.values(),
     taxYearDisclosures: taxYearDisclosures.values(),
     nonregDisclosures: [...nonregDisclosures],
+    ...(payrollDisclosures.size > 0 ? { payrollDisclosures: [...payrollDisclosures] } : {}),
     roomValidationErrors,
 
 
