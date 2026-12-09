@@ -248,7 +248,27 @@ credits, the 2026 TFSA/RRSP limits, the full 25-entry RRIF minimum table, and
 the ON/BC/AB brackets, BPAs, Ontario surtax and health premium are now VERIFIED
 in the specification. What remains open is recorded here.
 
-### CR-1 [G] — provincial low-income tax reductions are not modelled
+### ~~CR-1 [G]~~ provincial low-income tax reductions: RESOLVED 2026-12-09 for B.C. and Ontario (issue #101, Amendment CR-1)
+
+*Resolved 2026-12-09.* `ProvinceTax.lowIncomeReduction` exists and `computeTax`
+applies it for every person (specification §1.17). The figures in the original
+entry below came from a payroll table and are not the final-tax amounts: the
+2026 B.C. maximum is **$690** and the reduction is nil from net income of
+**$44,952**. Four protected anchors were re-baselined with it (evidence file,
+section 5).
+
+Outstanding:
+
+* dependants are not modelled, so the Ontario amounts for dependants and the
+  higher-income-spouse rule of s.20(2) are not applied; the affected household
+  is to be gated by the dependants input of issue #151, answered for every
+  consumer plan by issue #160 (both open);
+* the Ontario low-income individuals and families credit (LIFT) is not modelled;
+* the Ontario 2026 amounts are to be confirmed against the 2026 Form ON428;
+* every further jurisdiction cut under §14.3 must carry its own rule from
+  final-tax sources, never from a payroll table.
+
+*Original entry (2026-08-21):*
 
 CRA T4032-BC: British Columbia gives a tax reduction of up to **$575** for
 income at or below **$25,570**, phasing out at **3.56%** of income above that

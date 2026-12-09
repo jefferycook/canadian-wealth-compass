@@ -258,13 +258,15 @@ describe("CPP-5 — engine validity reaches every projection result view", () =>
         projection(survivorGoldenFixturePlan(), { startYear: 2026 }),
       ),
     };
-    expect(Math.round(measured.singleIndexedLifetimeTax)).toBe(203811);
+    // Issue #101 (2026-12-09): the Ontario tax reduction moves four of the
+    // seven. See phase0-freeze.test.ts F0-1.
+    expect(Math.round(measured.singleIndexedLifetimeTax)).toBe(197944);
     expect(Math.round(measured.singleFrozenLifetimeTax)).toBe(282373);
     expect(Math.round(measured.coupleLifetimeTax)).toBe(405474);
     expect(Math.round(measured.accumulationLifetimeTax)).toBe(1599948);
-    expect(Math.round(measured.lockedInLifetimeTax)).toBe(113283);
-    expect(Math.round(measured.lockedInTerminalPortfolio)).toBe(131458);
-    expect(Math.round(measured.survivorLifetimeTax)).toBe(274815);
+    expect(Math.round(measured.lockedInLifetimeTax)).toBe(112990);
+    expect(Math.round(measured.lockedInTerminalPortfolio)).toBe(134537);
+    expect(Math.round(measured.survivorLifetimeTax)).toBe(273943);
   });
 
   it("CPP5-10: E2-1 retention measurements and defensive status remain frozen", () => {

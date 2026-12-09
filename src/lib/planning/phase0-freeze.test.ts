@@ -31,12 +31,20 @@ describe("Phase 0 economic freeze", () => {
       lifetimeTax(projection(frozenSurvivorPlan(), { startYear: START_YEAR })),
     ];
 
+    // Issue #101 (owner decision of 2026-12-09): the Ontario tax reduction
+    // (Taxation Act, 2007 s.20) is applied. Four anchors move and three do
+    // not; docs/CR-1-LOW-INCOME-REDUCTION-101-EVIDENCE.md attributes each
+    // movement year by year.
+    //   single, indexed      203810.54929381784 -> 197944.12011858987
+    //   locked-in tax        113282.75217087875 -> 112990.39880508474
+    //   locked-in terminal   131458.02973093285 -> 134537.31124871472
+    //   survivor             274814.67627053545 -> 273943.4003945122
     const expected = [
-      203810.54929381784, 282372.96093106666, 405474.4169965008, 1599948.233602659,
-      113282.75217087875, 131458.02973093285, 274814.67627053545,
+      197944.12011858987, 282372.96093106666, 405474.4169965008, 1599948.233602659,
+      112990.39880508474, 134537.31124871472, 273943.4003945122,
     ];
     raw.forEach((value, index) => expect(value).toBeCloseTo(expected[index]!, 6));
-    expect(raw.map(Math.round)).toEqual([203811, 282373, 405474, 1599948, 113283, 131458, 274815]);
+    expect(raw.map(Math.round)).toEqual([197944, 282373, 405474, 1599948, 112990, 134537, 273943]);
   });
 
   it("F0-2: E2-1 RRIF transfer retention remains frozen", () => {

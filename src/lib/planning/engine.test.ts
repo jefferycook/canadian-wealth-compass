@@ -72,11 +72,23 @@ describe("bracket tax", () => {
 
 describe("credits and clawbacks", () => {
   it("charges no tax below the lower of the two basic personal amounts", () => {
-    // Ontario's BPA is the binding one at $12,989; below it neither government
+    // Ontario's BPA is the lower one at $12,989; below it neither government
     // takes anything.
     expect(computeTax(income({ ordinary: 12000, age: 60 }), ON, TY).tax).toBe(0);
-    // Just above it, only the province taxes the excess.
-    expect(computeTax(income({ ordinary: 15000, age: 60 }), ON, TY).tax).toBeGreaterThan(0);
+    // Just above it the province's tax on the excess, (15,000 - 12,989) x
+    // 5.05% = 101.5555, is under twice the $300 basic reduction, so the
+    // Ontario tax reduction removes it (Taxation Act, 2007 s.20; issue #101).
+    // The federal BPA of $16,452 is not reached either. Before the reduction
+    // was applied this line asserted a tax above zero.
+    expect(computeTax(income({ ordinary: 15000, age: 60 }), ON, TY).tax).toBe(0);
+    // Tax first appears above the federal BPA, and it is federal only:
+    // (17,000 - 16,452) x 14% = 76.72. Ontario's own tax on 17,000 is
+    // 202.5555, still under the reduction.
+    expect(computeTax(income({ ordinary: 17000, age: 60 }), ON, TY).tax).toBeCloseTo(76.72, 6);
+    // Ontario's tax survives the reduction once it passes $300, at $18,930:
+    // at 20,000 it is 2 x 354.0555 - 600 = 108.111, plus federal
+    // (20,000 - 16,452) x 14% = 496.72. No health premium at or below $20,000.
+    expect(computeTax(income({ ordinary: 20000, age: 60 }), ON, TY).tax).toBeCloseTo(604.831, 6);
   });
 
   it("phases the federal BPA down at high income but never below the floor", () => {
@@ -394,7 +406,17 @@ describe("the default plan (regression fixture)", () => {
     // income of $125k-$131k with eligible dividends puts pre-credit Ontario
     // tax above the surtax threshold) and falls in 2030-2036 (-$677.50) on
     // the slightly smaller portfolio. 1958.42 - 677.50 = +1280.92.
-    expect(Math.round(lifetimeTax(P))).toBe(203811);
+    //
+    // Ontario tax reduction applied (2026-12-09, owner decision, issue #101):
+    // 203811 -> 197944 (-2.88%). Taxation Act, 2007 s.20: twice the basic
+    // reduction less Ontario tax otherwise payable. Nothing moves before age
+    // 71. From 2037 (age 71) to 2061 (age 95) tax falls in every year, by
+    // between $104.57 and $374.39, because the indexed credits bring Ontario
+    // tax otherwise payable under twice the indexed basic reduction. In
+    // 2057-2061 the reduction removes Ontario tax altogether and the $450
+    // health premium is all that is left. The 25 yearly falls sum to
+    // -5866.43; no year rises.
+    expect(Math.round(lifetimeTax(P))).toBe(197944);
 
 
   });

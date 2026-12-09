@@ -413,8 +413,17 @@ describe("Batch 0C — locked-in golden fixture (Phase 0 exit #2)", () => {
   // E2-1 restricts the age-65 transfer by the opening-FMV minimum, which the
   // source LIF then pays. The path is no longer withheld by this transfer-
   // retention defect; the rounded anchors happen not to move.
-  const LOCKEDIN_GOLDEN_TAX = 113283;
-  const LOCKEDIN_GOLDEN_TERMINAL = 131458;
+  // Ontario tax reduction applied (2026-12-09, owner decision, issue #101).
+  //  - Tax 113283 -> 112990 (-0.26%): -617.45 over ages 56 to 59, where
+  //    taxable income of about $19,000 leaves Ontario tax otherwise payable
+  //    under twice the basic reduction; -138.23 at 60, when less has to be
+  //    drawn from the registered account; +463.32 at age 82, the year the
+  //    slightly larger registered balance is paid out. The three sum to
+  //    -292.35.
+  //  - Terminal 131458 -> 134537 (+2.34%): the tax not paid at 56 to 60 stays
+  //    invested to the end of the plan.
+  const LOCKEDIN_GOLDEN_TAX = 112990;
+  const LOCKEDIN_GOLDEN_TERMINAL = 134537;
 
 
   it("reproduces the locked-in lifetime-tax and terminal-portfolio anchors", () => {

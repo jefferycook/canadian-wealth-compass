@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { buildRecommendations, compareStrategies, goalProgress } from "./analysis";
-import { AUTO_SELECTION_NOTE, lifetimeTax, runPlan } from "./engine";
+import { AUTO_SELECTION_NOTE, lifetimeTax, runPlan, shortfallYears } from "./engine";
 import {
   accumulationGoldenFixturePlan,
   coupleGoldenFixturePlan,
@@ -10,6 +10,7 @@ import {
   survivorGoldenFixturePlan,
 } from "./fixtures";
 import { projection } from "./projection";
+import { FIXED_STRATEGIES } from "./strategy";
 import { UNLOCK_COMPONENTS, UNLOCK_RULES } from "./registered";
 import {
   COMPONENT_STATUS_REGISTRY,
@@ -105,13 +106,23 @@ function recommendationIds(plan: PlanInputs): string[] {
   return buildRecommendations(plan, P, strategies, goalProgress(plan, P)).map((r) => r.id);
 }
 
+/**
+ * A plan in which one withdrawal order has fewer shortfall years than every
+ * other, so the order is chosen before the estate comparison is consulted.
+ *
+ * Issue #101: spending was 55,000. With the Ontario tax reduction applied,
+ * two orders then tie at one shortfall year and the estate comparison decides,
+ * which is the other half of V2-5 and not this fixture's purpose. At 58,000
+ * the orders have 7, 6, 9 and 7 shortfall years, with and without the
+ * reduction, and V2-5 asserts that the lowest count is held by one order only.
+ */
 function uniqueShortfallAutoPlan(): PlanInputs {
   const base = regressionFixturePlan();
   return {
     ...base,
     strategy: "auto",
     endAge: 90,
-    spendNeed: 55000,
+    spendNeed: 58000,
     accounts: base.accounts.map((account) =>
       account.type === "TFSA"
         ? { ...account, bal: 250000, acb: 250000 }
@@ -179,6 +190,14 @@ describe("VALID-2 — universal component-status coverage", () => {
   });
 
   it("V2-5: the estate haircut engages only when it determines automatic ordering", () => {
+    // The fixture's premise, stated so that a later change to it fails here
+    // and not as an unexplained status further down.
+    const counts = FIXED_STRATEGIES.map((strategy) =>
+      shortfallYears(projection(uniqueShortfallAutoPlan(), { startYear: 2026, strategy })),
+    );
+    expect(counts).toEqual([7, 6, 9, 7]);
+    expect(counts.filter((n) => n === Math.min(...counts))).toHaveLength(1);
+
     const noEstateDecision = runPlan(uniqueShortfallAutoPlan(), { startYear: 2026 });
     expect(noEstateDecision.autoSelected).toBe(true);
     expect(component(noEstateDecision, "estate.afterTaxHaircut")).toMatchObject({
@@ -322,7 +341,9 @@ describe("VALID-2 — universal component-status coverage", () => {
     const single = regressionFixturePlan();
     const locked = projection(lockedInGoldenFixturePlan(), { startYear: 2026 });
 
-    expect(Math.round(lifetimeTax(runPlan(single, { startYear: 2026 })))).toBe(203811);
+    // Issue #101 (2026-12-09): the Ontario tax reduction moves four of the
+    // seven. See phase0-freeze.test.ts F0-1.
+    expect(Math.round(lifetimeTax(runPlan(single, { startYear: 2026 })))).toBe(197944);
     expect(
       Math.round(
         lifetimeTax(runPlan({ ...single, indexationRate: 0 }, { startYear: 2026 })),
@@ -334,10 +355,10 @@ describe("VALID-2 — universal component-status coverage", () => {
     expect(
       Math.round(lifetimeTax(runPlan(accumulationGoldenFixturePlan(), { startYear: 2026 }))),
     ).toBe(1599948);
-    expect(Math.round(lifetimeTax(locked))).toBe(113283);
-    expect(Math.round(locked.rows[locked.rows.length - 1]!.totalPortfolio)).toBe(131458);
+    expect(Math.round(lifetimeTax(locked))).toBe(112990);
+    expect(Math.round(locked.rows[locked.rows.length - 1]!.totalPortfolio)).toBe(134537);
     expect(
       Math.round(lifetimeTax(projection(survivorGoldenFixturePlan(), { startYear: 2026 }))),
-    ).toBe(274815);
+    ).toBe(273943);
   });
 });

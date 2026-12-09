@@ -4,13 +4,13 @@ Maintained by whichever agent finds an issue. Purpose: ChatGPT, Claude and Lovab
 can all see current blockers without Jeff relaying them. Update the entry until it is
 resolved, then move it to **Resolved**.
 
-**Last updated:** Employee CPP, CPP2 and EI premiums for Ontario employees (issue #129, spec Amendment PAY-1), with the owner-authorized re-baseline of the couple and accumulation anchors · 2026-12-07
+**Last updated:** B.C. and Ontario low-income tax reductions applied (issue #101, spec Amendment CR-1), with the re-baseline of four anchors the owner authorized for preparation on 2026-12-09 · 2026-12-09
 
-**Current anchors (of record): 203,811 / 405,474 / 1,599,948**, plus the
+**Current anchors (of record): 197,944 / 405,474 / 1,599,948**, plus the
 frozen-bracket single-filer variant at **282,373**, the Manitoba locked-in
-golden at **113,283** (terminal portfolio **131,458**) and the survivor golden
-at **274,815**. The survivor golden never moved in either E2 stage and is the
-no-movement control.
+golden at **112,990** (terminal portfolio **134,537**) and the survivor golden
+at **273,943**. The survivor golden did not move in either E2 stage; it moved
+for the first time with the Ontario tax reduction (issue #101, below).
 
 **CPP s.58(2) supported component calculation is RATIFIED** (Jeff, 2026-12-02;
 spec Amendment CPP-5, §4.4; issue #98). When both spouses carry an explicit CPP
@@ -53,6 +53,41 @@ re-pinned exactly those six values and changed no engine code.
 
 
 ---
+
+## Issue #101 B.C. and Ontario low-income tax reductions: applied and independently verified (Amendment CR-1)
+
+`computeTax` applies the B.C. tax reduction credit (B.C. *Income Tax Act*
+s.4.301) and the Ontario tax reduction (*Taxation Act, 2007* s.20) for every
+person, after the surtax and the dividend tax credit and before the Ontario
+Health Premium. The 2026 amounts come from final-tax sources only: B.C. $690
+less 3.56% of net income over $25,570; Ontario twice the $300 basic reduction
+less Ontario tax otherwise payable. Evidence, the year-by-year reconciliation
+and the independent verification record are in
+`docs/CR-1-LOW-INCOME-REDUCTION-101-EVIDENCE.md`. The specification text is
+section 1.17.
+
+On 2026-12-09 the owner decided that the reduction is applied in full and
+authorized the preparation of four anchor changes, which take effect through
+the owner's exact-SHA authorization of the head that carries them:
+
+- default plan lifetime tax 203,810.54929381784 to 197,944.12011858987;
+- locked-in lifetime tax 113,282.75217087875 to 112,990.39880508474;
+- locked-in final portfolio 131,458.02973093285 to 134,537.31124871472;
+- survivor lifetime tax 274,814.67627053545 to 273,943.4003945122.
+
+The frozen-bracket single, couple and accumulation anchors are bit-identical.
+Three B.C. hand-derived benchmarks at 40,000 fall by the hand-derived
+reduction of 176.292, and three behaviour checks that relied on Ontario tax
+being positive at a low income were restated (evidence, section 6).
+
+Still open: the engine has no dependant input, so the Ontario amounts for
+dependants and the rule that gives them to the higher-income spouse are not
+modelled. Ontario tax is overstated for a low-income household with a
+dependant. The gate for that household is the dependants input of issue #151,
+answered for every consumer plan by issue #160; both are open and are required
+before any consumer-facing deployment. No component-status registry entry
+changes. The Ontario 2026 amounts are to be confirmed against
+the 2026 Form ON428 when CRA publishes it.
 
 ## Issue #129 employee CPP, CPP2 and EI premiums: implemented and independently verified (Amendment PAY-1)
 

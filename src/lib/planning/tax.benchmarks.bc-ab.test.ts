@@ -31,6 +31,13 @@
  *       pension credit = appropriate percentage × the smaller of $1,000 and
  *       the federal s.118(3) pension amount base. A fixed statutory dollar
  *       figure, so it must not move in derived (indexed) years.
+ *  [R]  B.C. tax reduction credit (issue #101; re-read 2026-12-09). BC Income
+ *       Tax Act s.4.301 and gov.bc.ca "B.C. basic personal income tax
+ *       credits" (last updated 2026-04-20): for 2026, $690 less 3.56% of net
+ *       income over $25,570, nil from net income of $44,952. s.4.2(3): it is
+ *       deducted after the s.4.2(1)-(2) credits and cannot make tax negative.
+ *       It reaches every case below with net income under $44,952 and tax to
+ *       reduce: the three cases at 40,000.
  *  [A1] CRA Form TD1AB 2026 (td1ab-26e.pdf), lines 1–3: BPA $22,769; age
  *       amount $6,345, partial between net income $47,234 and $89,534;
  *       pension income amount "whichever is less: $1,753 or your estimated
@@ -194,9 +201,12 @@ describe("BC 2026 — age amount (hand-derived) [B1][G]", () => {
   // 5,927 reduced by 15% of net income over 44,119; nil at
   // 44,119 + 5,927 / 0.15 = 83,632.33…
 
-  it("40,000, age 65 → full age amount, 1,167.992", () => {
-    // 40,000 × 0.056 = 2,240.00 − (13,216 + 5,927) × 0.056 (1,072.008)
-    expect(bc(40000, { age: 65 })).toBeCloseTo(1167.992, 4);
+  it("40,000, age 65 → full age amount: 1,167.992, and 991.700 after the tax reduction credit", () => {
+    // 40,000 × 0.056 = 2,240.00 − (13,216 + 5,927) × 0.056 (1,072.008) = 1,167.992
+    // Issue #101, B.C. tax reduction credit [R]: net income 40,000 is inside
+    // the phase-out, 690 − 0.0356 × (40,000 − 25,570) = 690 − 513.708 = 176.292
+    // 1,167.992 − 176.292 = 991.700
+    expect(bc(40000, { age: 65 })).toBeCloseTo(991.7, 4);
   });
 
   it("70,000, age 65 → partial age amount 2,044.85, tax 3,477.7694", () => {
@@ -214,14 +224,18 @@ describe("BC 2026 — age amount (hand-derived) [B1][G]", () => {
 });
 
 describe("BC 2026 — pension credit, smaller of $1,000 and the pension [B1][B2]", () => {
+  // Issue #101: both cases have net income of 40,000, so each carries the
+  // same B.C. tax reduction credit of 176.292 as the age-amount case above
+  // [R]. The pension credit is deducted first (s.4.2(1)), the reduction after
+  // it (s.4.2(3)), and the difference between the two cases is still 28.00.
   it("pension below $1,000 → credit on the pension", () => {
-    // 1,167.992 − 500 × 0.056 (28.00)
-    expect(bc(40000, { age: 65, pension: 500 })).toBeCloseTo(1139.992, 4);
+    // 1,167.992 − 500 × 0.056 (28.00) = 1,139.992; − 176.292 = 963.700
+    expect(bc(40000, { age: 65, pension: 500 })).toBeCloseTo(963.7, 4);
   });
 
   it("pension above $1,000 → credit capped at $1,000", () => {
-    // 1,167.992 − 1,000 × 0.056 (56.00)
-    expect(bc(40000, { age: 65, pension: 5000 })).toBeCloseTo(1111.992, 4);
+    // 1,167.992 − 1,000 × 0.056 (56.00) = 1,111.992; − 176.292 = 935.700
+    expect(bc(40000, { age: 65, pension: 5000 })).toBeCloseTo(935.7, 4);
   });
 
   // penAmtIndexed: false — the $1,000 base is statutory [B2] and must not
