@@ -173,6 +173,7 @@ export function projection(
   const ty: TaxYear = getTaxYear(inputs.taxYear, idxRate);
   const goalSaves =
     override.goalSaves ?? (override.goalSave ? [override.goalSave] : []);
+  const extraDebtPayments = override.extraDebtPayments ?? [];
 
   const infl = inputs.inflation;
   const provinceKey = inputs.tax.provinceKey;
@@ -305,6 +306,18 @@ export function projection(
   }));
   override.assetMod?.(assets);
   const liabs = inputs.liabilities.map((l) => ({ ...l }));
+  // Issue #131: the tax calculation does not model deductible interest. A run
+  // that is asked to make an extra payment on a debt not stated as
+  // non-deductible engages the registered component in every year, whether or
+  // not a payment ends up being made in a given year, so the basis of a
+  // comparison never turns on a rate or a timing detail. It travels with the
+  // run to every consumer (the evaluation core and any scenario surface)
+  // through the ordinary advice gate. `interestDeductible` is read nowhere
+  // else. With no extra payments this is false and the run is unchanged.
+  const deductibleDebtTargeted = extraDebtPayments.some((xp) => {
+    const target = liabs[xp.liabilityIndex];
+    return xp.amt > 0 && target != null && target.interestDeductible !== false;
+  });
 
   const curAgeA = people[0]!.curAge;
   const endAge = inputs.endAge;
@@ -1159,7 +1172,7 @@ export function projection(
 
     /* --- 8. Liabilities: accrue interest, apply the annual payment --- */
     let liabPay = 0;
-    for (const li of liabs) {
+    for (const [liIdx, li] of liabs.entries()) {
       if (li.bal <= 0.01) {
         li.bal = 0;
         continue;
@@ -1168,6 +1181,20 @@ export function projection(
       const pay = Math.min(li.pay, li.bal);
       li.bal -= pay;
       liabPay += pay;
+      // Issue #131: an extra payment, after the scheduled one. Today's
+      // dollars indexed like a goal save, only while its payer works, capped
+      // at the stated annual allowance and at the balance. With no extra
+      // payments this block does nothing, so the default path is unchanged.
+      for (const xp of extraDebtPayments) {
+        if (xp.liabilityIndex !== liIdx || !(xp.amt > 0) || li.bal <= 0) continue;
+        const payerIdx = pIndex[xp.owner] ?? 0;
+        if (!alive[payerIdx] || ages[payerIdx]! >= (people[payerIdx]!.retAge || 999)) continue;
+        let extra = xp.amt * infFac;
+        if (xp.annualCap != null) extra = Math.min(extra, Math.max(0, xp.annualCap));
+        extra = Math.min(extra, li.bal);
+        li.bal -= extra;
+        liabPay += extra;
+      }
     }
 
     // One-off expenses are keyed to Person A's age.
@@ -1590,6 +1617,7 @@ export function projection(
     if (payrollUnsupportedThisRow) rowComponentTracker.engage("payroll.employeePremiums");
     if (payrollSupportedThisRow) rowComponentTracker.engage("payroll.employeePremiumsOntario");
     if (payrollPartYearThisRow) rowComponentTracker.engage("payroll.employeePremiumsPartYear");
+    if (deductibleDebtTargeted) rowComponentTracker.engage("debt.interestDeductibility");
     const rowComponents = rowComponentTracker.entries();
     runComponentTracker.merge(rowComponents);
     const ownValidity = validityFromComponents(rowComponents);

@@ -189,6 +189,12 @@ export interface CashflowView {
   currentSpend: number | null;
   /** Contributions the plan already makes. */
   contributions: number;
+  /**
+   * Issue #131: debt payments the projection makes in the first year
+   * (`liabPay`). The projection adds them to the cash the household must
+   * fund, so the surplus deducts them too.
+   */
+  debtPayments: number;
   /** Money left over each year, or null when spending is unanswered. */
   surplus: number | null;
   surplusMonthly: number | null;
@@ -198,13 +204,19 @@ export function cashflowView(inputs: PlanInputs, P: ProjectionResult): CashflowV
   const r = P.rows[0];
   const afterTaxIncome = Math.round(r?.afterTax ?? 0);
   const contributions = Math.round(r?.contribTotal ?? 0);
+  const debtPayments = Math.round(r?.liabPay ?? 0);
   const currentSpend = inputs.currentSpend ?? null;
+  // Issue #131: before this correction the debt payments were omitted, so a
+  // household with debts was shown money already committed to its lenders.
   const surplus =
-    currentSpend == null ? null : Math.round(afterTaxIncome - currentSpend - contributions);
+    currentSpend == null
+      ? null
+      : Math.round(afterTaxIncome - currentSpend - contributions - debtPayments);
   return {
     afterTaxIncome,
     currentSpend,
     contributions,
+    debtPayments,
     surplus,
     surplusMonthly: surplus == null ? null : Math.round(surplus / 12),
   };

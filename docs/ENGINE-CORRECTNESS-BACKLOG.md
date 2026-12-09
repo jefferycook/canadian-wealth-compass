@@ -503,3 +503,38 @@ Outstanding:
   the year a CPP pension starts, the election to stop contributing at 65 to 69,
   and more than one employer;
 * verifying BC and AB from their own provincial forms before either is added.
+
+---
+
+## OPT-1 Evaluation core, first-year surplus and debt allocations (issue #131): proposed, awaiting ratification
+
+Implements the first part of the optimization work (proposal on #127). The
+first-year surplus now deducts debt payments (before $24,647, after $1,847 on
+the evidence plan). Adds `src/lib/planning/optimize/` (`evaluateAction`,
+verified / illustrative / withheld basis, ordering by stated priorities only,
+debt allocations, `debtFreeTimeline`), optional debt terms, the extra-payment
+lever and the UNSUPPORTED `debt.interestDeductibility` component, which
+`projection()` engages only when a run is asked to make an extra payment on
+a debt not stated as non-deductible. No protected value moves. Specification
+§9.8 (Amendment OPT-1) is awaiting the owner's exact-SHA authorization.
+Evidence: `docs/OPTIMIZE-131-EVIDENCE.md`.
+
+Outstanding:
+
+* deductible interest (ITA s.20(1)(c)) is not modelled in any projection. A
+  comparison that directs an extra payment to a deductible or
+  unknown-deductibility debt is withheld; a plan that merely holds such a
+  debt is projected without the deduction and engages nothing (for #151 and
+  the consumer-deployment conditions in #164);
+* the scenario server functions pass a client patch to `runScenario` without
+  checking its fields. The extra-payment lever is safe on that path (the run
+  carries the blocker), but the patch should be validated there;
+* every multi-year evaluation is illustrative at best, because any plan past
+  the last published tax year engages `taxYear.derived`;
+* mortgage renewal is recorded, not modelled; the +2-point rate shift and the
+  priority-to-measure mapping of §9.8.6 await ratification with this
+  amendment. The −2-point return shift is an internal alpha scenario
+  assumption (owner decision of 2026-12-09), defined once and configurable;
+* only fill-in-turn allocations are generated; proportional splits are not;
+* registered saving destinations (#132), CPP/OAS timing (#133) and the
+  coordinated plan (#134) build on this core.

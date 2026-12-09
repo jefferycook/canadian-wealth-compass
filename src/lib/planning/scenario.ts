@@ -88,6 +88,24 @@ export interface ScenarioPatch {
   inflation?: number | null;
   oneTimeExpense?: OneTimeExpensePatch | null;
   propertySale?: PropertySalePatch | null;
+  /**
+   * Issue #131: extra payments on debts, MONTHLY (UI unit), in today's
+   * dollars. Used by the optimization evaluation core. Each applies while
+   * `owner` works and is capped at `annualCap` when given. A payment directed
+   * at a debt that is not stated as non-deductible engages
+   * `debt.interestDeductibility` in the run itself, so the run's advice gate
+   * carries it whichever surface asked for the run.
+   */
+  extraDebtPayments?: ExtraDebtPaymentPatch[] | null;
+}
+
+export interface ExtraDebtPaymentPatch {
+  /** Index into the baseline draft's liabilities. */
+  liabilityIndex: number;
+  monthly: number;
+  owner: PersonKey;
+  /** Annual nominal cap, e.g. the contract's penalty-free allowance. */
+  annualCap?: number | null;
 }
 
 export const EMPTY_PATCH: ScenarioPatch = {};
@@ -318,6 +336,17 @@ export function scenarioOverride(patch: ScenarioPatch, inputs: PlanInputs): Proj
         if (ret != null) p.retAge = ret;
       }
     };
+  }
+
+  if (patch.extraDebtPayments?.length) {
+    o.extraDebtPayments = patch.extraDebtPayments
+      .filter((x) => x.monthly > 0 && inputs.liabilities[x.liabilityIndex] != null)
+      .map((x) => ({
+        liabilityIndex: x.liabilityIndex,
+        amt: annualFromMonthly(x.monthly) ?? 0,
+        owner: x.owner,
+        ...(x.annualCap != null ? { annualCap: x.annualCap } : {}),
+      }));
   }
 
   // Unlocking locked-in money is INFORMATIONAL ONLY. A generic percentage

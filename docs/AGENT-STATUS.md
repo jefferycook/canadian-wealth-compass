@@ -4,7 +4,7 @@ Maintained by whichever agent finds an issue. Purpose: ChatGPT, Claude and Lovab
 can all see current blockers without Jeff relaying them. Update the entry until it is
 resolved, then move it to **Resolved**.
 
-**Last updated:** B.C. and Ontario low-income tax reductions applied (issue #101, spec Amendment CR-1), with the re-baseline of four anchors the owner authorized for preparation on 2026-12-09 · 2026-12-09
+**Last updated:** issue #131 evaluation core, first-year surplus correction and debt allocations proposed (spec Amendment OPT-1, awaiting ratification; no anchor moves) · 2026-12-09
 
 **Current anchors (of record): 197,944 / 405,474 / 1,599,948**, plus the
 frozen-bracket single-filer variant at **282,373**, the Manitoba locked-in
@@ -53,6 +53,22 @@ re-pinned exactly those six values and changed no engine code.
 
 
 ---
+
+## Issue #131 evaluation core and debt allocations: proposed, awaiting ratification (Amendment OPT-1)
+
+Draft pull request for issue #131. The first-year surplus deducts debt
+payments; `src/lib/planning/optimize/` adds the one evaluation path
+(`evaluateAction`) with the verified / illustrative / withheld basis, ordering
+only by the household's stated priorities, debt allocations and the debt-free
+timeline. One registry component (`debt.interestDeductibility`, UNSUPPORTED,
+`canReverseComparison`) and one optional flag are added; no existing entry,
+anchor, golden value or VERIFIED flag changes. `projection()` engages the
+component only when a run is asked to make an extra payment on a debt not
+stated as non-deductible, so the blocker reaches every consumer of such a run.
+Projection rows and summaries are byte-identical to main; without an extra
+payment the full result lists the new component, never engaged.
+Evidence: `docs/OPTIMIZE-131-EVIDENCE.md`. Requires independent methodology
+review and the owner's exact-SHA authorization.
 
 ## Issue #101 B.C. and Ontario low-income tax reductions: applied and independently verified (Amendment CR-1)
 
