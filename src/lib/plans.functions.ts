@@ -25,6 +25,7 @@ import type {
   PromotionPreflight,
 } from "./planning/scenario";
 import type { Opportunity } from "./planning/opportunities";
+import type { ProfileViewData } from "./planning/profile/serverView";
 
 import type {
   CashflowView,
@@ -176,6 +177,19 @@ export const simulatePlan = createServerFn({ method: "POST" })
       import("./planning/levers"),
     ]);
     return levers.simulateLevers(normalizeDraft(data.draft), data.levers);
+  });
+
+/**
+ * Issue #130. Read-only: the capability label, outlook and per-year rows for a
+ * draft, plus the issues from mapping its household profile. Runs the engine
+ * here on the server; writes nothing.
+ */
+export const profileViewFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { draft: PlanDraft }) => input)
+  .handler(async ({ data }): Promise<ProfileViewData> => {
+    const { buildProfileView } = await import("./planning/profile/serverView");
+    return buildProfileView(data.draft);
   });
 
 /* ------------------------------------------------------------------ */
