@@ -564,7 +564,7 @@ describe("Erratum 5 end-to-end — the projection feeds two typed streams", () =
 });
 
 describe("couple golden fixture", () => {
-  const P = projection(coupleGoldenFixturePlan());
+  const P = projection(coupleGoldenFixturePlan(), { startYear: 2026 });
   const lifetime = P.rows.reduce((s, r) => s + r.tax, 0);
 
   it("projects both people from A's age 66 to the end age", () => {

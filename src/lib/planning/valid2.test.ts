@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { buildRecommendations, compareStrategies, goalProgress } from "./analysis";
 import { AUTO_SELECTION_NOTE, lifetimeTax, runPlan, shortfallYears } from "./engine";
@@ -24,6 +24,15 @@ import {
   type ProjectionResult,
   type WithdrawalStrategy,
 } from "./types";
+
+/*
+ * Some tests here reach the engine through helpers (compareStrategies and the
+ * recommendation builder) that start the projection in today's calendar year.
+ * The figures asserted are for 2026, so the date is fixed for the whole file.
+ * Without this, they would start to fail on 1 January 2027 (issue #156).
+ */
+vi.useFakeTimers({ toFake: ["Date"] });
+vi.setSystemTime(new Date(2026, 11, 8));
 
 function component(P: ProjectionResult, id: ComponentId) {
   const entry = P.componentStatuses.find((x) => x.component === id);
