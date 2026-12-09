@@ -993,3 +993,29 @@ and indexation-off modes, and unchanged plans without the record). Evidence:
 - Canonical specification: Amendment CR-1 (section 1.17, two rules-data
   records, three source rows, the §13.3a gap resolved and its payroll figures
   corrected).
+
+## Issue #131: Evaluation core, first-year surplus and debt allocations (specification Amendment OPT-1, awaiting ratification)
+
+- `cashflowView` (`levers.ts`): the first-year surplus deducts the year's debt
+  payments (`debtPayments`, new field). Evidence plan: 24,647 → 1,847.
+  `PlanLevers.tsx`: the surplus caption names debt payments when there are any.
+- `types.ts`: optional `LiabilityInput` terms (`kind`, `minPayment`,
+  `rateType`, `prepaymentAllowance`, `interestDeductible`, `renewalDate`);
+  `ProjectionOverride.extraDebtPayments`; registry flag
+  `canReverseComparison`; component `debt.interestDeductibility`
+  (UNSUPPORTED).
+- `projection.ts`: applies extra debt payments after the scheduled payment,
+  and engages `debt.interestDeductibility` when a run is asked to make one
+  on a debt not stated as non-deductible; no-op without them. `scenario.ts`:
+  `ScenarioPatch.extraDebtPayments`.
+- New `src/lib/planning/optimize/`: `evaluateAction`, `classifyBasis`,
+  `orderEvaluations` (one mapping table, `PRIORITY_MEASURES`; shared
+  positions for ties), `debtAllocations` (sensitivity sizes defined once in
+  `DEFAULT_SENSITIVITY`, configurable and stated in each report; a
+  withheld allocation carries no calculated effect; the reserve applies
+  whatever the basis; unanswerable requests are refused whole),
+  `debtSchedule`, `debtFreeTimeline`.
+- Anchors: unchanged (all seven F0-1 values, F0-2 to F0-4, every VERIFIED
+  flag). Rows and summaries of the frozen plans are byte-identical to main.
+- Canonical specification: §9.8 (Amendment OPT-1), awaiting ratification.
+  Evidence: `docs/OPTIMIZE-131-EVIDENCE.md`.

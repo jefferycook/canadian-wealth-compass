@@ -36,6 +36,16 @@ interface ComponentStatusDefinition {
   blocksAutomaticSelection?: boolean;
   /** Every non-VERIFIED use must have one centrally registered reason. */
   reason?: ValidityReason;
+  /**
+   * Issue #131: true for a component whose omission can change which of two
+   * compared alternatives comes out ahead. An evaluation in `optimize/` whose
+   * baseline or alternative projection engages such a component is WITHHELD:
+   * it carries the component and its reason and no measure, difference or
+   * ordering position. The flag itself is read only by the evaluation core;
+   * row validity and the advice gate treat the component by its status, like
+   * any other.
+   */
+  canReverseComparison?: boolean;
 }
 
 const CPP_SURVIVOR_REASON: ValidityReason = {
@@ -321,6 +331,35 @@ export const COMPONENT_STATUS_REGISTRY = {
         "contributions by month in that year; the projection works in whole years " +
         "and charges a full year's contributions, so the premiums for that year may " +
         "be overstated. Projection-derived recommendations are suppressed.",
+    },
+  },
+  /**
+   * Issue #131: engaged by `projection()`, in every year of the run, when the
+   * run is asked to make an extra debt payment
+   * (`ProjectionOverride.extraDebtPayments`, amount above zero) on a debt
+   * whose interest is marked tax deductible or whose deductibility is not
+   * stated (anything other than `interestDeductible: false`). It is engaged
+   * by the direction, not by whether a payment ends up being made, so the
+   * basis of a comparison never turns on a rate or a timing detail. The tax
+   * calculation does not model deductible interest, and deductibility changes
+   * the after-tax cost of the debt. Because the engagement travels with the
+   * run, the evaluation core withholds the comparison and every other
+   * consumer of the run receives the blocker through the ordinary advice
+   * gate. Without an extra payment it is never engaged, so the default path
+   * is unchanged.
+   */
+  "debt.interestDeductibility": {
+    status: "UNSUPPORTED",
+    substitutive: false,
+    canReverseComparison: true,
+    reason: {
+      code: "DEBT_INTEREST_DEDUCTIBILITY_NOT_MODELLED",
+      detail:
+        "An extra payment is directed at a debt whose interest is, or may be, tax " +
+        "deductible. The tax calculation does not model deductible interest, which " +
+        "lowers the after-tax cost of the debt and can reverse the choice between " +
+        "repaying it and investing. Comparisons that depend on this payment are " +
+        "withheld, and projection-derived recommendations are suppressed.",
     },
   },
 } as const satisfies Record<string, ComponentStatusDefinition>;
@@ -891,6 +930,41 @@ export interface LiabilityInput {
    * off balance, rate and payment — but it lets the tool calculate a payment.
    */
   amortYears?: number;
+  /*
+   * Issue #131 optional debt terms. Each is absent or `null` when unknown.
+   * The optimization evaluation core reads them. The projection reads only
+   * `interestDeductible`, and only when the run is asked to make an extra
+   * payment on this debt (to engage `debt.interestDeductibility`), so a plan
+   * without an extra payment projects exactly as before, with or without
+   * these terms.
+   */
+  kind?: LiabilityKind | null;
+  /** Minimum annual payment the contract requires. */
+  minPayment?: number | null;
+  rateType?: "fixed" | "variable" | null;
+  /** Annual prepayment the contract allows without penalty, in dollars. */
+  prepaymentAllowance?: number | null;
+  /** Whether the interest is deductible for income tax. */
+  interestDeductible?: boolean | null;
+  /** Renewal or maturity date, ISO `YYYY-MM-DD`. Recorded only; not modelled. */
+  renewalDate?: string | null;
+}
+
+export type LiabilityKind = "mortgage" | "line_of_credit" | "loan" | "credit_card" | "other";
+
+/**
+ * Issue #131: an extra payment on one debt, applied after the year's
+ * scheduled payment. Amount is annual, in today's dollars (indexed like a
+ * goal save), and applies only while `owner` is alive and below their
+ * retirement age. Capped each year at `annualCap` (nominal) when given and at
+ * the remaining balance.
+ */
+export interface ExtraDebtPayment {
+  /** Index into `PlanInputs.liabilities`. */
+  liabilityIndex: number;
+  amt: number;
+  owner: PersonKey;
+  annualCap?: number | null;
 }
 
 /** Tax settings that the original tool exposed as editable advanced fields. */
@@ -1355,6 +1429,8 @@ export interface ProjectionOverride {
   shocks?: MarketShock[];
   goalSave?: GoalSave;
   goalSaves?: GoalSave[];
+  /** Issue #131: extra debt payments. Absent or empty leaves the run unchanged. */
+  extraDebtPayments?: ExtraDebtPayment[];
   /** Mutate people before the run (e.g. change a CPP start age). */
   mods?: (people: PersonInput[]) => void;
   /** Mutate accounts before the run (e.g. change a conversion age). */

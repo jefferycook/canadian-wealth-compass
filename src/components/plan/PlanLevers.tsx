@@ -150,7 +150,11 @@ export function LeversPanel({
           note={
             cashflow.surplusMonthly == null
               ? "Add your current household spending to see what's left over."
-              : `${money(monthlyDisplay(cashflow.afterTaxIncome))}/mo after tax, less spending and contributions.`
+              : `${money(monthlyDisplay(cashflow.afterTaxIncome))}/mo after tax, less spending${
+                  cashflow.debtPayments > 0
+                    ? ", contributions and debt payments."
+                    : " and contributions."
+                }`
           }
         />
       </div>
