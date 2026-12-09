@@ -952,3 +952,44 @@ and indexation-off modes, and unchanged plans without the record). Evidence:
   anchor moves.
 - Canonical specification: Amendment PAY-1 (section 1.16, three rules-data
   records, eight source rows).
+
+---
+
+## Issue #101: B.C. and Ontario low-income tax reductions (specification Amendment CR-1)
+
+- Rules data (`taxYears.ts`): the `LowIncomeTaxReduction` type with two kinds,
+  `ProvinceTax.lowIncomeReduction`, and the 2026 records. B.C.: $690, $25,570,
+  3.56% (B.C. *Income Tax Act* s.4.301). Ontario: basic reduction $300 and $554
+  per dependant (*Taxation Act, 2007* s.20). Derived years index each dollar
+  amount with the province's own factor, the B.C. pause included.
+- `computeTax` (`tax.ts`) applies the reduction for every person after the
+  surtax and the dividend tax credit and before the Ontario Health Premium,
+  floored at zero. No dependant is counted. The opt-in setting of the first
+  draft was removed by the owner's decision of 2026-12-09; `types.ts` is
+  unchanged.
+- Anchor changes, authorized for preparation by the owner on 2026-12-09 and
+  applied with their exact restatements:
+  - default plan lifetime tax 203,810.55 → 197,944.12 (−5,866.43);
+  - locked-in lifetime tax 113,282.75 → 112,990.40 (−292.35);
+  - locked-in final portfolio 131,458.03 → 134,537.31 (+3,079.28);
+  - survivor lifetime tax 274,814.68 → 273,943.40 (−871.28).
+  The other three F0-1 values are bit-identical. The year-by-year
+  reconciliation is in `docs/CR-1-LOW-INCOME-REDUCTION-101-EVIDENCE.md` §5.
+- Three B.C. hand-derived benchmarks at 40,000 fall by the hand-derived
+  reduction of 176.292 (1,167.992 → 991.700; 1,139.992 → 963.700; 1,111.992 →
+  935.700). Three behaviour checks that relied on Ontario tax being positive at
+  a low income were restated (evidence §6).
+- The reported marginal rate inside a reduction band is now the real one
+  (evidence §7). No tax figure in the couple or accumulation plan moves.
+- Independent verification (2026-12-09, a verifier other than the implementing
+  session): a second calculation at 69,264 combinations of province, year, age
+  and income agrees with the engine; with the two records removed the engine
+  returns every frozen value and every row of main (evidence §11).
+- Limitation: dependants are not modelled, so the Ontario dependant amounts
+  and the s.20(2) higher-income-spouse rule are not applied. The affected
+  household is to be gated by the dependants input of issue #151, answered
+  for every consumer plan by issue #160 (both open). No component-status
+  registry entry changes.
+- Canonical specification: Amendment CR-1 (section 1.17, two rules-data
+  records, three source rows, the §13.3a gap resolved and its payroll figures
+  corrected).

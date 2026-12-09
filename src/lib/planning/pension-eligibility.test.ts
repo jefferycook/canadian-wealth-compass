@@ -191,7 +191,12 @@ describe("source-aware registered withdrawal classification", () => {
   });
 
   it("age 60, mandatory RRIF minimum: taxable but not pension eligible", () => {
-    const bal = 400000;
+    // Issue #101: the balance was 400,000, whose minimum of 13,333 now
+    // carries no tax either way (the Ontario tax reduction removes the
+    // $17 of Ontario tax), so it could no longer tell an eligible payment
+    // from one that is not. At 900,000 the minimum is 30,000 and the pension
+    // credits are worth $370.70: federal 2,000 x 14% and Ontario 1,796 x 5.05%.
+    const bal = 900000;
     const P = projection(
       oneYearPlan({ age: 60, accounts: [account({ type: "RRIF", bal })] }),
     );

@@ -661,5 +661,13 @@ describe("Survivor golden fixture", () => {
 
 /**
  * Pinned on the first green E1 run. Do not adjust without tracing the cause.
+ *
+ * Ontario tax reduction applied (2026-12-09, owner decision, issue #101):
+ * 274815 -> 273943 (-0.32%). While both spouses are alive (ages 70 to 77 of
+ * the elder) household tax falls by $1,069.42 in all: the reduction lowers
+ * the younger spouse's Ontario tax, and pension income splitting settles on a
+ * different transfer because of it. After the first death the survivor's tax
+ * is $7 to $16 a year higher on the slightly larger portfolio (+$198.14 over
+ * 18 years). -1069.42 + 198.14 = -871.28.
  */
-const SURVIVOR_GOLDEN_LIFETIME_TAX = 274815;
+const SURVIVOR_GOLDEN_LIFETIME_TAX = 273943;

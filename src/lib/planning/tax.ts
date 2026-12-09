@@ -5,7 +5,13 @@
  * calculation needs arrives as arguments.
  */
 
-import type { Bracket, PayrollPremiumYear, ProvinceTax, TaxYear } from "./taxYears";
+import type {
+  Bracket,
+  LowIncomeTaxReduction,
+  PayrollPremiumYear,
+  ProvinceTax,
+  TaxYear,
+} from "./taxYears";
 import { EI_PREMIUM_REFUND_THRESHOLD, getProvince } from "./taxYears";
 import type {
   EmployeePayrollPremiums,
@@ -130,6 +136,46 @@ export function bracketTax(income: number, brackets: Bracket[]): number {
   return tax;
 }
 
+/**
+ * Issue #101: a provincial low-income tax reduction, as a credit before the
+ * non-refundable limit.
+ *
+ * @param r           The province's reduction record.
+ * @param netIncome   Net income for the year (B.C. s.4.301 "income for the year").
+ * @param taxOtherwisePayable Provincial tax after the surtax and the dividend
+ *                    tax credit (Ontario s.20(10) "tax otherwise payable";
+ *                    Form ON428 line 73). Not used by the income-tested kind.
+ * @param dependants  Qualifying dependants (Ontario s.20(3) "B" and "C"). The
+ *                    engine has no dependant input, so computeTax passes 0.
+ */
+export function lowIncomeReductionCredit(
+  r: LowIncomeTaxReduction,
+  netIncome: number,
+  taxOtherwisePayable: number,
+  dependants = 0,
+): number {
+  if (r.kind === "incomeTested") {
+    return Math.max(0, r.max - r.rate * Math.max(0, netIncome - r.threshold));
+  }
+  const personalAmount = r.basic + Math.max(0, Math.floor(dependants)) * r.perDependant;
+  return Math.max(0, 2 * personalAmount - Math.max(0, taxOtherwisePayable));
+}
+
+/**
+ * Provincial tax after the low-income reduction. The reduction is
+ * non-refundable: it never takes the tax below zero (B.C. s.4.2(3); Ontario
+ * Form ON428 line 81, "if negative, enter 0").
+ */
+export function applyLowIncomeReduction(
+  r: LowIncomeTaxReduction | undefined,
+  provTax: number,
+  netIncome: number,
+  dependants = 0,
+): number {
+  if (!r) return provTax;
+  return Math.max(0, provTax - lowIncomeReductionCredit(r, netIncome, provTax, dependants));
+}
+
 /** Ontario Health Premium, levied on taxable income. */
 export function ontarioHealthPremium(inc: number): number {
   if (inc <= 20000) return 0;
@@ -235,6 +281,16 @@ export function computeTax(
   for (const s of prov.surtax) surtax += Math.max(0, provTax - s.over) * s.rate;
   provTax += surtax;
   provTax = Math.max(0, provTax - grossedDiv * prov.divCredit);
+  // Issue #101: the low-income reduction comes after the surtax and the
+  // dividend tax credit and before the health premium. A province without a
+  // `lowIncomeReduction` record is returned unchanged. Applied for every
+  // person by the owner's decision of 2026-12-09. No dependant is counted,
+  // because the engine has no dependant input: the Ontario amounts for
+  // dependants (s.20(3)) and the rule that gives them to the higher-income
+  // spouse (s.20(2)) are not modelled, so Ontario tax is overstated for a
+  // household that has them. Its gate is the dependants input of issue #151,
+  // which issue #160 has every consumer plan answer.
+  provTax = applyLowIncomeReduction(prov.lowIncomeReduction, provTax, netIncome);
 
   const ohp = prov.healthPremium ? ontarioHealthPremium(taxable) : 0;
 

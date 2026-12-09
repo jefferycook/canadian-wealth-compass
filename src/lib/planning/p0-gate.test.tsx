@@ -423,14 +423,16 @@ describe("P0-GATE — live projection advice gates", () => {
       lifetimeTax(projection(survivorGoldenFixturePlan(), { startYear: 2026 })),
     ];
 
-    expect(raw[0]).toBeCloseTo(203810.54929381784, 6);
+    // Issue #101 (2026-12-09): the Ontario tax reduction moves raw[0], raw[4],
+    // raw[5] and raw[6]. See phase0-freeze.test.ts F0-1 for the old values.
+    expect(raw[0]).toBeCloseTo(197944.12011858987, 6);
     expect(raw[1]).toBeCloseTo(282372.96093106666, 6);
     expect(raw[2]).toBeCloseTo(405474.4169965008, 6);
     expect(raw[3]).toBeCloseTo(1599948.233602659, 6);
-    expect(raw[4]).toBeCloseTo(113282.75217087875, 6);
-    expect(raw[5]).toBeCloseTo(131458.02973093285, 6);
-    expect(raw[6]).toBeCloseTo(274814.67627053545, 6);
-    expect(raw.map(Math.round)).toEqual([203811, 282373, 405474, 1599948, 113283, 131458, 274815]);
+    expect(raw[4]).toBeCloseTo(112990.39880508474, 6);
+    expect(raw[5]).toBeCloseTo(134537.31124871472, 6);
+    expect(raw[6]).toBeCloseTo(273943.4003945122, 6);
+    expect(raw.map(Math.round)).toEqual([197944, 282373, 405474, 1599948, 112990, 134537, 273943]);
   });
 
   it("P0G-12: E2-1 retention and defensive status remain frozen", () => {

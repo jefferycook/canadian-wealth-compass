@@ -1,7 +1,7 @@
 # Canonical Financial Planning Engine Specification
 ### Canadian Retirement, Tax & Decumulation Engine — **v1.2 FINAL (implementation specification)**
 
-> **Document revision: v1.2 FINAL + Errata 1–6 + Amendments CPP-5 and PAY-1.** Erratum 1 (bridge benefits) · Erratum 2 (opening-year room semantics) · Erratum 3 (spousal-RRSP scope) · Erratum 4 (Saskatchewan scope + component-level rule status) · Erratum 5 (transferee pension credit) · Erratum 6 (CPP survivor age rule after 2018) · Amendment CPP-5 (s.58(2) component calculation, ratified 2026-12-02) · Amendment PAY-1 (employee CPP, CPP2 and EI premiums, issue #129). Synced to the Lovable project 2026-08-21. **If you are implementing from this document, confirm it contains "Erratum 4" and "§13.2a" — an older copy will misdirect Batch 0C.**
+> **Document revision: v1.2 FINAL + Errata 1–6 + Amendments CPP-5, PAY-1 and CR-1.** Erratum 1 (bridge benefits) · Erratum 2 (opening-year room semantics) · Erratum 3 (spousal-RRSP scope) · Erratum 4 (Saskatchewan scope + component-level rule status) · Erratum 5 (transferee pension credit) · Erratum 6 (CPP survivor age rule after 2018) · Amendment CPP-5 (s.58(2) component calculation, ratified 2026-12-02) · Amendment PAY-1 (employee CPP, CPP2 and EI premiums, issue #129) · Amendment CR-1 (B.C. and Ontario low-income tax reductions, issue #101). Synced to the Lovable project 2026-08-21. **If you are implementing from this document, confirm it contains "Erratum 4" and "§13.2a" — an older copy will misdirect Batch 0C.**
 
 **Status: FINAL.** This document supersedes v1.0 and v1.1 and is the specification handed to the development team. No further audit round is recommended; the open items below are *implementation* work, not further investigation.
 
@@ -23,6 +23,7 @@
 |---|---|
 | v1.0 | Initial audit + specification. |
 | v1.1 | Corrected the pension-splitting **double-50% cap** (search reached only 25% of eligible pension) to **[C]**; stated province-table coverage precisely (ON/BC/AB/CUSTOM only; other keys **throw**); added Appendix B second-pass verification of every `[ok]`. |
+| **v1.2 FINAL + Amendment CR-1 (B.C. and Ontario low-income tax reductions)** | Issue #101. Ratified by the owner's exact-SHA authorization of the merge that carries this text, under the single-approval process the owner set on 2026-12-07. Adds **§1.17**: the B.C. tax reduction credit (B.C. *Income Tax Act* s.4.301) and the Ontario tax reduction (*Taxation Act, 2007* s.20) are applied for every person, after the surtax and the dividend tax credit and before the Ontario Health Premium, from final-tax sources only. Adds two rules-data records to §13.2 and three source rows to §13.3, marks the §13.3a gap resolved, and corrects the payroll figures that gap quoted ($575 and $41,722) to the 2026 final-tax amounts ($690 and $44,952). **Status:** no component-status registry entry is added or changed. **Protected totals:** four are re-baselined by the owner's decision of 2026-12-09, because Ontario tax in those plans falls inside the reduction: default plan lifetime tax 203,810.55 to 197,944.12; locked-in lifetime tax 113,282.75 to 112,990.40; locked-in final portfolio 131,458.03 to 134,537.31; survivor lifetime tax 274,814.68 to 273,943.40. The other three F0-1 values are unchanged. **Limitation carried with this rule:** the engine has no dependant input, so the Ontario amounts for dependants and the rule that gives them to the higher-income spouse (s.20(2)) are not modelled, and Ontario tax is overstated for a low-income household with a dependant. The gate for that household is the dependants input of issue #151, answered for every consumer plan by issue #160; both are open at this amendment and are required before any consumer-facing deployment. See §1.17. |
 | **v1.2 FINAL + Amendment PAY-1 (employee CPP, CPP2 and EI premiums)** | Issue #129. Ratified by the owner's exact-SHA authorization of the merge that carries this text, under the single-approval process the owner set on 2026-12-07. Adds **§1.16**: for an employed person in Ontario, employee CPP, CPP2 and EI premiums are calculated from published parameters, withheld from spendable cash, and given their tax relief (the ITA s.60(e.1) deduction, and the s.118.7 and Ontario credits on base CPP and EI). Adds three rules-data records to §13.2 and eight source rows to §13.3. **Status:** the supported Ontario case is **VERIFIED**, after a verifier other than the implementing session re-derived it from the primary sources on 2026-12-07; transition years are **APPROXIMATE**; other provinces, Quebec and years before 2025 stay **UNSUPPORTED** and deduct nothing. **Protected totals:** two only are re-baselined, the couple and accumulation anchors of F0-1, because they are the only frozen plans with employment income (couple 406,524.26 to 405,474.42; accumulation 1,759,813.23 to 1,599,948.23). Every other protected value is unchanged. **Limitation carried with every result:** the Canada employment amount (ITA s.118(10)) is not modelled, so federal tax for an employed person is overstated by the lowest federal rate times that amount (about $210 in 2026). See §1.16. |
 | **v1.2 FINAL + Amendment CPP-5 (s.58(2) component calculation)** | Ratified by the owner on 2026-12-02 (issue #98). Adds to §4.4 the component-by-component survivor's pension under **s.58(2)(a) and (c)** for a couple in which both spouses carry an explicit CPP component record, with its fail-closed cases, its disclosed planning approximation and its stated limitations; adds two rules-data records to §13.2 (`cpp.ympe`, `cpp.mpea`) and three source rows to §13.3. The component is **APPROXIMATE** and blocks advice and automatic selection. No VERIFIED flag, golden anchor or protected total changes, and a plan without component records is unchanged. **This completes the supported calculation only.** The legacy `cppCombinedMax − ownCpp` placeholder stays **OPEN [C]** for every plan without component records, and the remaining statutory coverage gaps (s.46(5), s.58(2)(b) and (d), negative ceiling room, ceiling years before 2026, payment rounding, and a confirmed numeric case for VERIFIED) are tracked in issue #125. See §4.4. |
 | **v1.2 FINAL + Erratum 6 (CPP survivor age rule after 2018)** | Narrow §4.4 correction, verified against the Canada Pension Plan and approved by the owner on 2026-12-01. No other methodology change. v1.2 as issued stated the survivor age rule that applied before 2019: no pension under 35, and a 1/120-per-month reduction for ages 35–44. For any month **after December 2018** the Act has no age exclusion and no age reduction for a survivor under 65 (**s.44(1)(d)(ii)** and **s.58(1)(a.1)**, enacted by S.C. 2018, c. 12, ss. 372 and 383). The engine now applies the old rule only for a payable year of 2018 or earlier, behind `CPP_SURVIVOR_LEGACY_AGE_RULE_LAST_YEAR`. **Scope is s.58(1) only.** The combined retirement-plus-survivor calculation under **s.58(2)** is unchanged and remains **OPEN [C]** (§13.2a). No golden anchor moved, because no protected fixture has a survivor under 45. See §4.4. |
@@ -348,6 +349,28 @@ Several credits and the OAS clawback are legally driven by **net income** (line 
   - **the Canada employment amount (ITA s.118(10)) is not modelled.** Federal tax is therefore overstated by the lowest federal rate times the lesser of that amount and the person's employment income: $1,501 and about $210 for 2026.
 - **Tests:** `payroll-premiums.test.ts`: hand-derived fixtures at each threshold, the age boundaries, two earners in one household, a complete first-year reconciliation for an Ontario employee, a plan without employment unchanged, the order of the CPP deduction and the RRSP claim, and the advice gate for supported and unsupported cases.
 - **Independent verification (2026-12-07):** a verifier other than the implementing session re-derived, from the CRA and Justice Laws sources in §13.3 and without the implementing session's fixtures: the yearly parameters; the premium formulas across 2,112 combinations of year, earnings and age; the complete 2026 federal and Ontario tax of an Ontario employee at seven incomes, with and without premiums; and the first-year effect on both re-baselined plans. Every figure agreed with the engine. The record is on pull request #145 and in `docs/PAYROLL-PREMIUMS-129-EVIDENCE.md`.
+
+## 1.17 Provincial low-income tax reductions [ok for B.C. and Ontario without dependants; Amendment CR-1]
+
+- **Goal:** Provincial tax as it is assessed for a person whose provincial tax is small. Without the reduction, provincial tax is overstated for that person in every such year.
+- **Scope:** British Columbia and Ontario, every person, every year. Alberta and the custom table carry no record and are computed as before.
+- **British Columbia (B.C. *Income Tax Act* s.4.301):** reduction = max(0, A − r × max(0, net income − T)). For 2026: A = $690, T = $25,570, r = 3.56%, so the reduction is nil from net income of $44,952. It is deducted after the s.4.2(1) and (2) credits, which include the dividend tax credit, and it cannot make B.C. tax negative (s.4.2(3)).
+- **Ontario (*Taxation Act, 2007* s.20; Form ON428 lines 73 to 81):** reduction = max(0, 2 × personal amount − tax otherwise payable). The personal amount is the basic reduction plus an eligible amount for each dependant under 18 and each dependant with an infirmity (s.20(3)). Tax otherwise payable is Ontario tax after the surtax and the dividend tax credit (line 73) and before the foreign tax credit, the low-income individuals and families credit and the Ontario Health Premium (s.20(10)). For 2026: basic reduction $300, eligible amount $554. The reduction cannot make Ontario tax negative, and it never reduces the health premium.
+- **Spouses:** each spouse has their own basic reduction against their own Ontario tax. Section 20(2) confines the higher-income rule to the eligible amounts for dependants, and Form ON428 applies it to lines 75 and 76 only. The plain-language ontario.ca page words the rule more widely; the statute and the form govern (§13.1).
+- **Order in `computeTax`:** provincial brackets, non-refundable credits, surtax, dividend tax credit, **the reduction**, then the health premium, then the OAS recovery tax.
+- **Sources:** each value comes from the Act as amended, the province's own published amounts or the CRA provincial form for the year. No value comes from a payroll source (TD1, T4127, T4032): a payroll edition can carry a part-year or catch-up amount that is not the annual rule. For B.C. in 2026 the payroll formulas used $575 and then $805, and neither is the annual credit.
+- **Derived years (after the latest published year):** each dollar amount takes the province's own indexation factor (§1.13) and is rounded to the dollar. B.C. is paused for 2027 to 2030, with $690 set in the Act for 2026 to 2030, and resumes in 2031 from the 2026 amounts. The 3.56% rate does not index. These years are **APPROXIMATE** through the existing `taxYear.derived` component.
+- **Status:** the 2026 records are in §13.2. No component-status registry entry is added or changed by this amendment.
+- **Limitations:**
+  - **dependants are not modelled.** The engine has no dependant input, so the Ontario eligible amounts and the s.20(2) rule are never applied, and Ontario tax is overstated for a household that has a dependant and Ontario tax otherwise payable under twice its full personal amount. The gate for that household is the dependants input and component of issue #151 (a plan that reports a dependant is never labelled verified and its advice is withheld), with issue #160 making every consumer plan answer the question. Both are open at this amendment and are required before any consumer-facing deployment;
+  - the Ontario low-income individuals and families credit (s.21.1) is not modelled;
+  - minimum tax is not modelled, so the B.C. s.4.8 and Ontario line 72 additions and the Ontario s.20(9)(a) exclusion are not applied;
+  - a full-year resident is assumed (Ontario allocation factor of 1), and the other s.20(9) exclusions are not applied;
+  - taxable income stands in for net income (§1.11);
+  - the Ontario 2026 amounts are from the Ministry of Finance dataset and are to be confirmed against the 2026 Form ON428 when CRA publishes it.
+- **Reported marginal rate (§1.14):** inside a band the measured rate is the real one. Ontario's part is 0% while tax otherwise payable is under the basic reduction and 10.10% between one and two times it. B.C.'s part rises by 3.56 points between the threshold and the zero point.
+- **Tests:** `low-income-reduction.test.ts` (hand-derived cases at each boundary for both provinces, the non-refundable limit, derived years and the B.C. pause) and `low-income-reduction.verification.test.ts`.
+- **Independent verification (2026-12-09):** a verifier other than the implementing session read the deciding sources again and recomputed the tax a second way at 69,264 combinations of province, year, age and income, with the yearly amounts keyed in by hand. Every one agreed with the engine. With the two records removed the engine returns every frozen value and every row of main; with them it returns the four re-baselined values. The record is in `docs/CR-1-LOW-INCOME-REDUCTION-101-EVIDENCE.md`.
 
 ---
 
@@ -1388,6 +1411,38 @@ existing `cpp.ympe` record above and is not repeated:
           published rate (APPROXIMATE through taxYear.derived)." }
 ```
 
+**CR-1 rules-data records (provincial low-income tax reductions, §1.17).** Two
+records, each in the `RuleRecord` shape:
+
+```
+{ jurisdiction: "BC", domain: "tax", key: "bc.taxReduction",
+  effective: { fromYear: 2026, toYear: 2026 },
+  value: { max: 690, netIncomeThreshold: 25570, rate: 0.0356 },
+  source: { title: "Income Tax Act (B.C.), RSBC 1996 c.215, s.4.301, s.4.2(3) and s.4.52; B.C. basic personal income tax credits (last updated 2026-04-20)",
+            publisher: "Province of British Columbia", tier: 1,
+            url: "https://www.bclaws.gov.bc.ca/civix/document/id/complete/statreg/96215_01" },
+  verifiedDate: "2026-12-09", status: "VERIFIED",
+  notes: "Final-tax amounts for the whole 2026 year. $690 is set in the Act for
+          2026 to 2030 and indexation is paused for 2027 to 2030, so a later
+          year is derived (APPROXIMATE through taxYear.derived). Nil from net
+          income of $44,952. Payroll figures ($575, $805) are not the annual
+          rule and are not used." }
+
+{ jurisdiction: "ON", domain: "tax", key: "on.taxReduction",
+  effective: { fromYear: 2026, toYear: 2026 },
+  value: { basicReduction: 300, eligibleAmountPerDependant: 554 },
+  source: { title: "Taxation Act, 2007, S.O. 2007 c.11 Sch. A, s.20 and s.23; Ontario Ministry of Finance, Personal income tax rates and credits, 2026",
+            publisher: "Government of Ontario", tier: 1,
+            url: "https://www.ontario.ca/laws/statute/07t11" },
+  verifiedDate: "2026-12-09", status: "VERIFIED",
+  notes: "Credit = twice the personal amount less Ontario tax otherwise payable
+          (Form ON428 line 73). 2025 amounts 294 and 544 (Form ON428, 2025)
+          times the 1.9% factor give 299.586 and 554.336. To be confirmed
+          against the 2026 Form ON428 when CRA publishes it. The eligible
+          amount is recorded and not applied: the engine has no dependant
+          input (limitation in §1.17)." }
+```
+
 **Status semantics — these drive UI behaviour, not just documentation:**
 
 - **VERIFIED** — checked against a tier-1/2 source on `verifiedDate`. Displayed normally.
@@ -1437,6 +1492,9 @@ Sources consulted directly while producing v1.0–v1.2 (tier 1/2 unless noted):
 | CPP contributory earnings exclude income before age 18, after age 70, and after 65 when a retirement pension is payable and the person elects; EI premiums are refunded in full when insurable earnings are not more than $2,000 | Canada Pension Plan s.12(1); Employment Insurance Act s.96(4), Justice Laws | Dec 2026 |
 | Ontario credit for CPP contributions and EI premiums at the lowest Ontario rate, 5.05%: Form ON428 lines 58240 and 58300, and payroll formula K2P | CRA, Form ON428 (2025); T4127, 124th edition | Dec 2026 |
 | Canada employment amount: $1,501 for 2026 and $1,540 for 2027, credited at the lowest federal rate. **Not modelled** (limitation in §1.16) | CRA, Indexation adjustment for personal income tax and benefit amounts; T4127, 124th edition | Dec 2026 |
+| B.C. tax reduction credit, 2026: $690 less 3.56% of net income over $25,570, nil from $44,952; non-refundable and deducted after the s.4.2(1) and (2) credits; $690 for 2026 to 2030 with indexation paused for 2027 to 2030 | B.C. *Income Tax Act* s.4.301, s.4.2(3), s.4.52(4.24) and (4.25); gov.bc.ca, B.C. basic personal income tax credits (updated 2026-04-20) and B.C. provincial budget tax changes (updated 2026-02-26) | Dec 2026 |
+| Ontario tax reduction: twice the personal amount less tax otherwise payable; personal amount = basic reduction + eligible amounts for dependants; only the eligible amounts are confined to the higher-income cohabiting spouse; tax otherwise payable is measured after the surtax and the dividend tax credit and before the foreign tax credit, LIFT and the health premium | Ontario *Taxation Act, 2007* s.20(1) to (5), (9), (10); CRA Form ON428 (2025), lines 73 to 81 | Dec 2026 |
+| Ontario tax reduction amounts: 2025 basic $294 and $544 per dependant; 2026 basic $300 and $554 per dependant (1.9% indexation). To be confirmed against the 2026 Form ON428 | Ontario Ministry of Finance, Personal income tax rates and credits (2025 and 2026 resources); CRA Form ON428 (2025) | Dec 2026 |
 
 **Everything not listed above or in §13.3a is CONST-UNVERIFIED for the purposes of this document.** The *mechanisms* are verified; those remaining *numbers* are inherited from the codebases' own comments. Reconciling each to a tier-1/2 source with a `verifiedDate` is Phase 0/Phase 2 work and a launch blocker (§11.4).
 
@@ -1481,7 +1539,11 @@ Brackets from the CRA current-year page; BPAs from the CRA T4032 payroll tables 
 - **British Columbia:** $50,363 / $100,728 / $115,648 / $140,430 / $190,405 / $265,545 at 5.6 / 7.7 / 10.5 / 12.29 / 14.7 / 16.8 / 20.5%. **BPA $13,216.**
 - **Alberta:** $61,200 / $154,259 / $185,111 / $246,813 / $370,220 at 8 / 10 / 12 / 13 / 14 / 15%. **BPA $22,769** (CRA T4127).
 
-### NEW GAP [G] — provincial low-income tax reductions are not modelled
+### RESOLVED 2026-12-09 (Amendment CR-1): provincial low-income tax reductions
+
+**Resolved for British Columbia and Ontario by Amendment CR-1 (§1.17, issue #101).** `ProvinceTax` carries `lowIncomeReduction` and `computeTax` applies it. The figures in the original note below came from a payroll table and are not the 2026 final-tax amounts: the 2026 B.C. maximum is **$690**, not $575, and the reduction is nil from net income of **$44,952**, not $41,722. The note is kept as written for the record.
+
+*Original note (2026-08-21), headed "NEW GAP [G]: provincial low-income tax reductions are not modelled":*
 
 CRA T4032-BC gives British Columbia a tax reduction of **up to $575** for income at or below **$25,570**, phasing out at **3.56%** of income above that and reaching zero at **$41,722**. Ontario has an equivalent provision.
 
@@ -1637,7 +1699,7 @@ Each province/territory needs a **year-specific, source-backed** record. Beyond 
 | **Pension income amount** | Provincial equivalent of the federal $2,000 |
 | **Eligible dividend tax credit** | As a fraction of the grossed-up dividend |
 | **Non-eligible dividend tax credit** | Required **when §6.2 is implemented**; the field should exist from the outset so records are not re-cut later |
-| **Low-income tax reduction** | Maximum amount, income threshold, and phase-out rate (e.g. BC: up to $575 at ≤$25,570, phasing out at 3.56%, zero at $41,722; ON has an equivalent). Not yet modelled (§13.3a NEW GAP [G]) — the field must exist **before** the remaining ten jurisdictions are cut, or all thirteen records need re-cutting |
+| **Low-income tax reduction** | The province's own rule, in its own shape, from final-tax sources only (§1.17, Amendment CR-1). Income-tested (B.C. 2026: $690 less 3.56% of net income over $25,570, nil from $44,952) or tax-tested (Ontario 2026: twice the personal amount, basic $300 and $554 per dependant, less tax otherwise payable). The field exists as `ProvinceTax.lowIncomeReduction`; a jurisdiction with no such rule carries none |
 | **Surtaxes** | Thresholds and rates (ON, NL; confirm others) — levied on **provincial tax**, not on income |
 | **Health premiums / levies** | Where applicable (ON health premium; confirm any others) — levied on taxable income |
 | **Indexation rules** | Provincial/territorial indexation factor and **which** amounts it applies to; some jurisdictions do not index some amounts. Feeds §1.13 |

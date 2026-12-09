@@ -24,8 +24,47 @@ export interface Surtax {
   rate: number;
 }
 
+/**
+ * Issue #101 (CR-1): a provincial low-income tax reduction. The two kinds are
+ * modelled as their statutes define them and are deliberately not forced into
+ * one shape.
+ *
+ * - `incomeTested` (British Columbia, Income Tax Act s.4.301): a credit of
+ *   max(0, max - rate x max(0, net income - threshold)), deducted only from
+ *   the B.C. tax left after the personal, dividend and other s.4.2(1)-(2)
+ *   credits (s.4.2(3)), so it is non-refundable.
+ * - `taxTested` (Ontario, Taxation Act, 2007 s.20): a credit equal to the
+ *   amount, if any, by which twice the personal amount (basic reduction plus
+ *   an eligible amount per qualifying dependant) exceeds the "tax otherwise
+ *   payable": the Division B tax after the surtax and the dividend tax credit
+ *   (Form ON428 line 73), before LIFT (s.21.1) and the foreign tax credit
+ *   (s.21), and never including the Ontario Health Premium (Division C).
+ */
+export type LowIncomeTaxReduction =
+  | {
+      kind: "incomeTested";
+      /** Maximum reduction (B.C. s.4.301 "A"). */
+      max: number;
+      /** Net income above which the reduction phases out (s.4.301 "B"). */
+      threshold: number;
+      /** Phase-out rate applied to net income above the threshold. */
+      rate: number;
+    }
+  | {
+      kind: "taxTested";
+      /** Basic reduction (Ontario s.20(4)). */
+      basic: number;
+      /** Eligible amount per qualifying dependant (Ontario s.20(5)). */
+      perDependant: number;
+    };
+
 export interface ProvinceTax {
   name: string;
+  /**
+   * Issue #101: the province's low-income tax reduction, if any. Absent means
+   * no reduction is applied, so the province is computed exactly as before.
+   */
+  lowIncomeReduction?: LowIncomeTaxReduction;
   brackets: Bracket[];
   surtax: Surtax[];
   /** Ontario levies a health premium on taxable income. */
@@ -148,6 +187,16 @@ const PROVINCES_2026: Record<string, ProvinceTax> = {
     // 2026-04-27): 10.0% of the taxable (grossed-up) eligible dividend for
     // 2020-2026. Ontario carries no indexation pause.
     divCredit: 0.1,
+    // Issue #101. Ontario tax reduction, Taxation Act, 2007 s.20 (e-Laws,
+    // read 2026-12-08): base $205 (s.20(4)) and $379 (s.20(5)), indexed under
+    // s.23(1) para. 5. 2026 amounts: Ontario Ministry of Finance, "Personal
+    // income tax rates and credits" open dataset, 2026 resource (modified
+    // 2025-12-12, read 2026-12-08): basic reduction $300; each child or
+    // dependant with an impairment $554. Its 2025 resource ($294 / $544)
+    // matches CRA Form ON428 (2025) lines 74-76. Arithmetic check: 294 x 1.019
+    // = 299.59 and 544 x 1.019 = 554.34. CONFIRM against the 2026 ON428 when
+    // CRA publishes it. Evidence: docs/CR-1-LOW-INCOME-REDUCTION-101-EVIDENCE.md.
+    lowIncomeReduction: { kind: "taxTested", basic: 300, perDependant: 554 },
   },
   BC: {
     name: "British Columbia",
@@ -182,6 +231,16 @@ const PROVINCES_2026: Record<string, ProvinceTax> = {
     // of BC brackets and non-refundable personal credits is PAUSED for tax
     // years 2027 through 2030, resuming in 2031.
     indexationPause: { from: 2027, to: 2030 },
+    // Issue #101. B.C. tax reduction credit, Income Tax Act s.4.301 (BC Laws,
+    // current to 2026-11-24, read 2026-12-08): A is $690 (not indexed for 2026,
+    // s.4.52(4.24)); B is 3.56% of income over $19,400, indexed under s.4.52(2).
+    // Province of British Columbia, "B.C. basic personal income tax credits"
+    // (last updated 2026-04-20, read 2026-12-08): 2026 base amount $690, net
+    // income threshold $25,570, reduction factor 3.56%, maximum net income
+    // $44,952. Threshold check: 2025 $25,020 x 1.022 = 25,570.44. $575 is the
+    // superseded pre-Budget-2026 amount; $575 and $805 are payroll figures
+    // and are not used. Evidence: docs/CR-1-LOW-INCOME-REDUCTION-101-EVIDENCE.md.
+    lowIncomeReduction: { kind: "incomeTested", max: 690, threshold: 25570, rate: 0.0356 },
   },
   AB: {
     name: "Alberta",
@@ -526,7 +585,19 @@ function indexProvince(p: ProvinceTax, f: number): ProvinceTax {
     // Per-jurisdiction indexability: a province whose pension income amount is
     // a fixed statutory dollar figure (BC, ITA s.4.32) opts out.
     penAmt: p.penAmtIndexed === false ? p.penAmt : idx(p.penAmt, f),
+    // Issue #101: every dollar amount of a low-income reduction is in an
+    // indexing provision (B.C. s.4.52(1)(b.1); Ontario s.23(1) para. 5), so it
+    // takes the province's own factor, pause included. Rates never index.
+    ...(p.lowIncomeReduction
+      ? { lowIncomeReduction: indexReduction(p.lowIncomeReduction, f) }
+      : {}),
   };
+}
+
+function indexReduction(r: LowIncomeTaxReduction, f: number): LowIncomeTaxReduction {
+  return r.kind === "incomeTested"
+    ? { ...r, max: idx(r.max, f), threshold: idx(r.threshold, f) }
+    : { ...r, basic: idx(r.basic, f), perDependant: idx(r.perDependant, f) };
 }
 
 /**

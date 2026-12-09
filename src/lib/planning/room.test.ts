@@ -285,7 +285,9 @@ describe("engine integration", () => {
     // unmoved.
     // Ontario surtax-before-DTC correction 2026-11-25 (approved, issue #79):
     // 202530 -> 203811, +0.63% (see engine.test.ts for the attribution).
-    expect(Math.round(lifetimeTax(runPlan(regressionFixturePlan())))).toBe(203811);
+    // Ontario tax reduction applied 2026-12-09 (owner decision, issue #101):
+    // 203811 -> 197944, -2.88% (see engine.test.ts for the attribution).
+    expect(Math.round(lifetimeTax(runPlan(regressionFixturePlan())))).toBe(197944);
 
   });
 
