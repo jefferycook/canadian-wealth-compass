@@ -427,7 +427,7 @@ describe("Batch 0C — locked-in golden fixture (Phase 0 exit #2)", () => {
 
 
   it("reproduces the locked-in lifetime-tax and terminal-portfolio anchors", () => {
-    const r = projection(lockedInGoldenFixturePlan());
+    const r = projection(lockedInGoldenFixturePlan(), { startYear: 2026 });
     const lifetime = r.rows.reduce((s, x) => s + x.tax, 0);
     expect(Math.round(lifetime)).toBe(LOCKEDIN_GOLDEN_TAX);
     expect(Math.round(r.rows[r.rows.length - 1]!.totalPortfolio)).toBe(

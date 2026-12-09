@@ -269,6 +269,7 @@ describe("R-3 — the minimum amount is nil in the year the fund was entered int
           acct({ id: "rrsp", type: "RRSP", bal: 100000, acb: 100000 }),
         ],
       }),
+      { startYear: 2026 },
     );
     expect(r.rows.every((x) => x.regWithdraw === 0)).toBe(true);
     expect(r.rows[0]!.validity).toBe("OK");

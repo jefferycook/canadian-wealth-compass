@@ -274,7 +274,7 @@ describe("engine integration", () => {
   });
 
   it("holds the accumulation golden lifetime tax", () => {
-    expect(Math.round(lifetimeTax(runPlan(acc)))).toBe(ACCUMULATION_GOLDEN);
+    expect(Math.round(lifetimeTax(runPlan(acc, { startYear: 2026 })))).toBe(ACCUMULATION_GOLDEN);
   });
 
   it("leaves the Batch 0A single-filer golden untouched", () => {
@@ -287,7 +287,7 @@ describe("engine integration", () => {
     // 202530 -> 203811, +0.63% (see engine.test.ts for the attribution).
     // Ontario tax reduction applied 2026-12-09 (owner decision, issue #101):
     // 203811 -> 197944, -2.88% (see engine.test.ts for the attribution).
-    expect(Math.round(lifetimeTax(runPlan(regressionFixturePlan())))).toBe(197944);
+    expect(Math.round(lifetimeTax(runPlan(regressionFixturePlan(), { startYear: 2026 })))).toBe(197944);
 
   });
 

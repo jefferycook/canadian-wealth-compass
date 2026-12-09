@@ -9,7 +9,7 @@
  *   base 4.95%, first additional 1.0%, second additional 4.0% (CPP Act
  *   Schedules 1 and 2); EI 1.63% on at most 68,900 (CRA EI page).
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { adviceGateFromStatuses } from "./advice-gate";
 import { buildRecommendations, compareStrategies, goalProgress } from "./analysis";
@@ -21,6 +21,15 @@ import { computeTax, employeePayrollPremiums, payrollPremiumTotal } from "./tax"
 import { getPayrollPremiumYear, getTaxYear } from "./taxYears";
 import type { IncomeComponents, PlanInputs, TaxSettings } from "./types";
 import { PAYROLL_PREMIUM_LIMITATIONS } from "./types";
+
+/*
+ * Some tests here reach the engine through helpers (compareStrategies and the
+ * recommendation builder) that start the projection in today's calendar year.
+ * The figures asserted are for 2026, so the date is fixed for the whole file.
+ * Without this, they would start to fail on 1 January 2027 (issue #156).
+ */
+vi.useFakeTimers({ toFake: ["Date"] });
+vi.setSystemTime(new Date(2026, 11, 8));
 
 const PY2026 = getPayrollPremiumYear(2026, 0.021)!;
 const PY2027 = getPayrollPremiumYear(2027, 0.021)!;

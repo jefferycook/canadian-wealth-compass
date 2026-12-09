@@ -93,8 +93,8 @@ function expectedUnder65Survivor(infFac: number): number {
 }
 
 describe("full projection — post-2018 CPP survivor pension for a survivor under 35", () => {
-  const withDeath = runPlan(youngCoupleFixturePlan(B_DEATH_AGE));
-  const noDeath = runPlan(youngCoupleFixturePlan(0));
+  const withDeath = runPlan(youngCoupleFixturePlan(B_DEATH_AGE), { startYear: 2026 });
+  const noDeath = runPlan(youngCoupleFixturePlan(0), { startYear: 2026 });
 
   it("projects on the engine's 2026-forward domain", () => {
     expect(DEFAULT_BASE_YEAR).toBe(2026);

@@ -360,7 +360,7 @@ describe("registered account rules", () => {
 });
 
 describe("the default plan (regression fixture)", () => {
-  const P = runPlan(defaultPlanInputs());
+  const P = runPlan(defaultPlanInputs(), { startYear: 2026 });
 
   it("projects every year from the client's current age to the end age", () => {
     expect(P.rows).toHaveLength(95 - 60 + 1);
