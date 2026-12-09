@@ -46,6 +46,13 @@
  *         consistent with EY Global Tax News, "Canada: Ontario Budget 2026"
  *         (30 March 2026): no Ontario tax on taxable income up to $18,930,
  *         and (18,930 - 12,989) x 5.05% = 300.02.
+ *  [ON-FS] Ontario, 2026 Ontario Economic Outlook and Fiscal Review (the 2026
+ *         Fall Statement), descriptions of the tax provisions listed in the
+ *         Taxation Transparency Report, 2026, "Ontario Tax Reduction": a
+ *         basic exemption of $300 and a supplementary amount of $554 for
+ *         each dependent child aged 18 or under and each dependant with a
+ *         disability or infirmity. Read by the verifier on 2026-12-09, after
+ *         PR #147 was integrated. It confirms the 300 keyed in below.
  */
 
 import { describe, expect, it, vi } from "vitest";
