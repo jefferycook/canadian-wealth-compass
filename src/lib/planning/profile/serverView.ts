@@ -127,11 +127,26 @@ export function buildProfileView(draft: PlanDraft): ProfileViewData {
   try {
     const P = runPlan(inputs);
     const run = runScenario(draft, {});
+    const outlook = outlookView(run);
+    const projection = projectionRowsView(P);
+    // An amount is the household's to state: the mapping refuses no balance
+    // for being large. A result that is not a number is refused here instead
+    // (issue #158), the same way as a run that stopped: no figure at all.
+    const notFinite = firstNonFinite({ outlook, projection });
+    if (notFinite !== null) {
+      return {
+        status: "blocked",
+        reason: "ENGINE_FAILED",
+        engineFailed: `The engine's result has a figure that is not a finite number at ${notFinite}.`,
+        blockingIssues: [],
+        profileIssues,
+      };
+    }
     return {
       status: "ready",
       capability: capabilityFor(P.componentStatuses),
-      outlook: outlookView(run),
-      projection: projectionRowsView(P),
+      outlook,
+      projection,
       profileIssues,
     };
   } catch (e) {
@@ -143,4 +158,18 @@ export function buildProfileView(draft: PlanDraft): ProfileViewData {
       profileIssues,
     };
   }
+}
+
+/** Path of the first number in `value` that is not finite, or null when every number is. */
+function firstNonFinite(value: unknown, path = ""): string | null {
+  if (typeof value === "number") return Number.isFinite(value) ? null : path || "(root)";
+  if (value === null || typeof value !== "object") return null;
+  for (const [key, child] of Object.entries(value)) {
+    const found = firstNonFinite(
+      child,
+      Array.isArray(value) ? `${path}[${key}]` : path ? `${path}.${key}` : key,
+    );
+    if (found !== null) return found;
+  }
+  return null;
 }

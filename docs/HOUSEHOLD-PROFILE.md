@@ -238,6 +238,25 @@ projection something that could change its result. Beyond unknown values:
   or room effect. So a windfall blocks unless its destination is one of the
   three and the recipient has such an account (their own, or for
   non-registered money one they hold jointly).
+- **Ids that are names every object has** (issue #158). The engine keeps
+  balances and results in plain tables keyed by record id, where a name such
+  as `constructor`, `toString`, `hasOwnProperty`, `valueOf` or `__proto__`
+  reads as an entry that was never stored. A person id, or a record id in any
+  collection the duplicate-id check covers (employment, pensions, accounts,
+  debts, real property, planned expenses, other income, windfalls), for which
+  `id in Object.prototype` is true blocks (`VALUE_NOT_USABLE` at
+  `people[<id>]` or `<collection>[<id>]`). Ids are generated, never typed, so
+  no plan made in the application is affected.
+- **Answer tables are read for their own entries only** (issue #158).
+  `employment.answerByPerson` and `pensions.answerByPerson` are read with an
+  own-property check. A person with no entry of their own has not answered
+  (`COLLECTION_NOT_ANSWERED`) and their employment and pension inputs are left
+  missing, whatever their id.
+- **A figure that is not a finite number** (issue #158). An amount stays the
+  household's to state: the mapping refuses no balance for being large. After
+  the engine runs, `buildProfileView` checks every number in the outlook and
+  the projection rows; if any is not finite, the view is blocked with
+  `ENGINE_FAILED`, with no figure and no capability label.
 - **Money the engine can only pay from the household's own cash.** The engine
   takes every contribution to an account out of the household's cash and
   gives a tax deduction only for a contribution to an RRSP. It has no employer

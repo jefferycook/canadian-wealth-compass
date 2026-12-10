@@ -4349,3 +4349,118 @@ describe("engine placeholders are irrelevant to the calculation (owner decision 
     );
   });
 });
+
+/* ------------------------------------------------------------------ */
+/* Issue #158: inherited object names as ids, own answer-table entries, */
+/* and figures that are not finite numbers                             */
+/* ------------------------------------------------------------------ */
+
+describe("ids that are names every object has (issue #158)", () => {
+  const INHERITED = ["constructor", "toString", "__proto__", "hasOwnProperty"] as const;
+
+  /** The couple profile with every occurrence of one id replaced, as stored. */
+  const renamed = (from: string, to: string): HouseholdProfile =>
+    JSON.parse(
+      JSON.stringify(coupleProfile()).split(JSON.stringify(from)).join(JSON.stringify(to)),
+    ) as HouseholdProfile;
+
+  it("the couple profile maps as complete and its view is ready under ordinary ids", () => {
+    expect(mappingIsComplete(profileToDraft(coupleProfile()))).toBe(true);
+    expect(buildProfileView(saved(coupleProfile())).status).toBe("ready");
+  });
+
+  for (const id of INHERITED) {
+    it(`an account id of "${id}" blocks the mapping and the view`, () => {
+      const p = renamed("rrsp1", id);
+      expect(p.accounts.items[0]!.id).toBe(id);
+      const m = profileToDraft(p);
+      expect(m.issues).toContainEqual(
+        expect.objectContaining({
+          code: "VALUE_NOT_USABLE",
+          path: `accounts[${id}]`,
+          blocking: true,
+        }),
+      );
+      expect(mappingIsComplete(m)).toBe(false);
+      const v = buildProfileView(saved(p));
+      expect(v).toMatchObject({ status: "blocked", reason: "MAPPING_BLOCKED" });
+    });
+
+    it(`a person id of "${id}" blocks the mapping and the view`, () => {
+      const p = renamed(P2, id);
+      expect(p.people[1]!.id).toBe(id);
+      const m = profileToDraft(p);
+      expect(m.issues).toContainEqual(
+        expect.objectContaining({
+          code: "VALUE_NOT_USABLE",
+          path: `people[${id}]`,
+          blocking: true,
+        }),
+      );
+      const v = buildProfileView(saved(p));
+      expect(v).toMatchObject({ status: "blocked", reason: "MAPPING_BLOCKED" });
+    });
+
+    it(`a person id of "${id}" with no answer of their own is not answered`, () => {
+      const p = renamed(P2, id);
+      for (const table of [p.employment.answerByPerson, p.pensions.answerByPerson]) {
+        delete (table as Record<string, unknown>)[id];
+        expect(Object.prototype.hasOwnProperty.call(table, id)).toBe(false);
+      }
+      const m = profileToDraft(p);
+      for (const path of [`employment[${id}]`, `pensions[${id}]`]) {
+        expect(m.issues).toContainEqual(
+          expect.objectContaining({ code: "COLLECTION_NOT_ANSWERED", path, blocking: true }),
+        );
+      }
+      const bo = m.draft.people.find((d) => d.id === "B");
+      expect(bo).toBeDefined();
+      expect(bo!.employ).toBeNull();
+      expect(bo!.pen.amt).toBeNull();
+    });
+  }
+
+  it("every other collection the duplicate-id check covers refuses an inherited name", () => {
+    const p = richProfile();
+    const lists = [
+      "employment",
+      "pensions",
+      "accounts",
+      "debts",
+      "realProperty",
+      "plannedExpenses",
+      "otherIncome",
+      "windfalls",
+    ] as const;
+    for (const name of lists) {
+      const items = p[name].items as { id: string }[];
+      expect(items.length, name).toBeGreaterThan(0);
+      items[0]!.id = "valueOf";
+    }
+    const m = profileToDraft(p);
+    for (const name of lists) {
+      expect(m.issues, name).toContainEqual(
+        expect.objectContaining({
+          code: "VALUE_NOT_USABLE",
+          path: `${name}[valueOf]`,
+          blocking: true,
+        }),
+      );
+    }
+  });
+});
+
+describe("a view figure that is not a finite number (issue #158)", () => {
+  it("a complete plan with a balance of 1e308 maps as complete and its view is ENGINE_FAILED", () => {
+    const p = coupleProfile();
+    p.accounts.items[0]!.balance = known(1e308);
+    const m = profileToDraft(p);
+    expect(mappingIsComplete(m)).toBe(true);
+    const v = buildProfileView(saved(p));
+    expect(v).toMatchObject({ status: "blocked", reason: "ENGINE_FAILED", blockingIssues: [] });
+    if (v.status === "blocked") expect(v.engineFailed).toMatch(/not a finite number/);
+    for (const key of ["capability", "outlook", "projection"]) {
+      expect(Object.keys(v)).not.toContain(key);
+    }
+  });
+});
