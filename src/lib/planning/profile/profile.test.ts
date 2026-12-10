@@ -2304,14 +2304,17 @@ describe("what cannot be modelled blocks the plan (owner decisions of 2026-12-08
     }
     expect(blocked.sort()).toEqual(["DC_PENSION", "LIF", "LIRA", "PRRIF", "RRIF"]);
 
-    // Why a pension account blocks: the engine gives the member no deduction.
-    // The same pay and the same flow, into an RRSP and into a DC pension.
-    const firstYearTax = (t: ProfileAccountType) => {
+    // Why a pension account blocked: until issue #149 the engine gave the
+    // member no deduction. It now deducts the member's own contribution to a
+    // DC pension (ITA s.147.2(4)), so the same pay with the flow is taxed less
+    // than without it. The mapping above keeps blocking the flow until issue
+    // #150 maps these households onto the new engine inputs.
+    const firstYearTax = (flowInto: ProfileAccountType | null) => {
       const p = coupleProfile();
-      p.accounts.items.push(account("x", t, P1, { contributions: flow }));
+      if (flowInto) p.accounts.items.push(account("x", flowInto, P1, { contributions: flow }));
       return runPlan(normalizeDraft(profileToDraft(p).draft)).rows[0]!.tax;
     };
-    expect(firstYearTax("DC_PENSION")).toBeGreaterThan(firstYearTax("GROUP_RRSP") + 500);
+    expect(firstYearTax("DC_PENSION")).toBeLessThan(firstYearTax(null) - 500);
   });
 
   it("a member's contributions to a defined-benefit plan block while the member is paid", () => {

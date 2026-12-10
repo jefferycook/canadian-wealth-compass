@@ -118,6 +118,11 @@ export interface PersonDraft {
   rrspUndeductedContributions: number | null;
   /** Pension adjustment. Null means unknown, which is disclosed, not assumed. */
   pensionAdjustment: number | null;
+  /**
+   * Issue #149: the member's own annual registered pension plan contribution.
+   * Optional; null means unknown, zero means none. Passed through unchanged.
+   */
+  pensionContribution?: number | null;
 }
 
 export interface TaxSettingsDraft {
@@ -218,6 +223,9 @@ function normalizePerson(p: PersonDraft): PersonInput {
     rrspDeductionLimitOpen: p.rrspDeductionLimitOpen,
     rrspUndeductedContributions: p.rrspUndeductedContributions,
     pensionAdjustment: p.pensionAdjustment,
+    // Issue #149: pass-through only when present, so drafts saved before the
+    // field existed normalize to exactly the same inputs.
+    ...(p.pensionContribution !== undefined ? { pensionContribution: p.pensionContribution } : {}),
   };
 }
 
@@ -294,6 +302,9 @@ export function draftFromInputs(p: PlanInputs): PlanDraft {
       rrspDeductionLimitOpen: x.rrspDeductionLimitOpen ?? null,
       rrspUndeductedContributions: x.rrspUndeductedContributions ?? null,
       pensionAdjustment: x.pensionAdjustment ?? null,
+      ...(x.pensionContribution !== undefined
+        ? { pensionContribution: x.pensionContribution }
+        : {}),
     })),
     accounts: p.accounts,
     expenses: p.expenses,

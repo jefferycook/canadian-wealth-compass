@@ -334,6 +334,64 @@ export const COMPONENT_STATUS_REGISTRY = {
     },
   },
   /**
+   * Issue #149: engaged for a year in which a person has employment income
+   * and a workplace pension (`pen.amt` above zero) but the plan does not
+   * record what the member pays in (`pensionContribution` null or absent).
+   * Nothing is deducted: the omission is declared, not substituted. An
+   * explicit zero engages nothing.
+   */
+  "pension.memberContributionUnrecorded": {
+    status: "UNSUPPORTED",
+    substitutive: false,
+    reason: {
+      code: "PENSION_CONTRIBUTION_NOT_RECORDED",
+      detail:
+        "A working member of a workplace pension plan has no recorded contribution to " +
+        "the plan. The plan does not record what the member pays in, so spendable cash " +
+        "and tax may be overstated. Projection-derived recommendations are suppressed.",
+    },
+  },
+  /**
+   * Issue #149: engaged when an employer contribution is entered on an
+   * account that is not a DCPP. The contribution is not applied. An employer
+   * contribution to a group RRSP is employment income to the member and a
+   * deductible RRSP contribution, which this engine does not model.
+   */
+  "pension.employerContributionRefused": {
+    status: "UNSUPPORTED",
+    substitutive: false,
+    reason: {
+      code: "EMPLOYER_CONTRIBUTION_ACCOUNT_NOT_SUPPORTED",
+      detail:
+        "An employer contribution is entered on an account that is not a " +
+        "defined-contribution pension (DCPP). Only a DCPP accepts an employer " +
+        "contribution in this projection; an employer contribution to a group RRSP or " +
+        "another account is taxable employment income to the member and is not " +
+        "modelled, so it is not applied. Projection-derived recommendations are suppressed.",
+    },
+  },
+  /**
+   * Issue #149: a member's contribution to a defined-contribution pension is
+   * made from pay (ITA s.147.1(8)). One entered for a year before the member's
+   * retirement age in which no employment income is recorded cannot be
+   * placed: pay may be missing from the plan, or the contribution may
+   * continue on prescribed compensation during a leave or a disability, which
+   * the projection does not model. It is refused and not applied.
+   */
+  "pension.memberContributionRefused": {
+    status: "UNSUPPORTED",
+    substitutive: false,
+    reason: {
+      code: "PENSION_CONTRIBUTION_WITHOUT_EMPLOYMENT_INCOME",
+      detail:
+        "A contribution to a defined-contribution pension (DCPP) is entered for a " +
+        "year before the member's retirement age in which no employment income is " +
+        "recorded. A pension contribution is made from pay, and a contribution that " +
+        "continues during a leave or a disability is not modelled, so it is not " +
+        "applied. Projection-derived recommendations are suppressed.",
+    },
+  },
+  /**
    * Issue #131: engaged by `projection()`, in every year of the run, when the
    * run is asked to make an extra debt payment
    * (`ProjectionOverride.extraDebtPayments`, amount above zero) on a debt
@@ -802,6 +860,15 @@ export interface PersonInput {
   tfsaWithdrawalsPriorYear?: number | null;
   /** Earned income history, most recent last. Optional. */
   earnedIncomeHistory?: number[];
+  /**
+   * Issue #149: the member's own annual contribution to a registered pension
+   * plan, in today's dollars, deducted under ITA s.147.2(4) and s.8(1)(m).
+   * Paid in each year the person has employment income and indexed as
+   * employment income is. `null` or absent means unknown (a working member
+   * of a workplace pension then engages `pension.memberContributionUnrecorded`);
+   * an explicit zero means none. A plan without the field is unchanged.
+   */
+  pensionContribution?: number | null;
 
 }
 
@@ -837,6 +904,19 @@ export interface AccountInput {
   contrib: number;
   /** Contribute until this owner age. 0 = no end. */
   contribEnd: number;
+  /**
+   * Issue #149: an employer's annual contribution, in today's dollars, added
+   * to the account without being taken from the household's cash and indexed
+   * as employment income is. Paid in each year the owner has employment
+   * income, up to `employerContribEnd`. Accepted only on a DCPP account (an
+   * employer contribution to a registered pension plan is not a taxable
+   * benefit, ITA s.6(1)(a)(i)). On any other account type it is refused with
+   * the named reason of `pension.employerContributionRefused`. Absent, null
+   * or zero means none.
+   */
+  employerContrib?: number | null;
+  /** Issue #149: the owner age after which the employer stops contributing. 0 or absent = no end. */
+  employerContribEnd?: number | null;
   /** Scheduled annual withdrawal in today's dollars. */
   wd: number;
   wdStart: number;
@@ -1055,6 +1135,38 @@ export interface IncomeComponents {
    * tax is then exactly what it was before this field existed.
    */
   payroll?: EmployeePayrollPremiums;
+  /**
+   * Issue #149: registered pension plan contributions deductible this year
+   * (ITA s.147.2(4), deducted in computing employment income under
+   * s.8(1)(m); line 20700 of the return). Absent or zero means none: the tax
+   * is then exactly what it was before this field existed.
+   */
+  rppDeduction?: number;
+}
+
+/**
+ * Issue #149: limitations carried with every result in which a member's
+ * registered pension plan contribution is deducted. Not removable by any
+ * user input.
+ */
+export const PENSION_CONTRIBUTION_LIMITATIONS = [
+  "One contribution amount is used for all of a member's pay: plans that charge a lower rate up to the CPP earnings ceiling (YMPE) and a higher rate above it must be entered as the total contribution.",
+  "Past-service purchases and additional voluntary contributions to a registered pension plan are not modelled; only the contribution entered is deducted.",
+  "Contribution holidays are not modelled: the entered contribution is assumed to be paid in every year the member has employment income.",
+  "The pension adjustment is an entered fact and is not derived from the pension contributions. For every later year the RRSP room ledger subtracts the same entered amount, not indexed, from that year's new room (or zero, as a disclosed estimate, when it is not entered), so RRSP room in later years may be misstated for a pension plan member.",
+] as const;
+
+/** Issue #149: one person's registered pension plan contributions for one projection year. */
+export interface PensionContributionRowEntry {
+  personIndex: number;
+  /** The member's contribution entered on the person (`PersonInput.pensionContribution`), withheld from pay. */
+  memberContribution: number;
+  /** The person's own contributions to DCPP accounts (`AccountInput.contrib`), paid from household cash. */
+  dcppMemberContribution: number;
+  /** ITA s.147.2(4) deduction: the sum of the two member amounts. */
+  deduction: number;
+  /** Employer contributions added to the person's DCPP accounts; never household cash and never income. */
+  employerContribution: number;
 }
 
 /**
@@ -1240,6 +1352,16 @@ export interface ProjectionRow {
    * employment income; a year without it carries no key at all.
    */
   payrollPremiumEntries?: PayrollPremiumRowEntry[];
+  /**
+   * Issue #149: household registered pension plan contributions withheld
+   * from pay this year (`PersonInput.pensionContribution`), already deducted
+   * from `afterTax`, as premiums are. DCPP account contributions stay in
+   * `contribTotal`. Present only in a year with a pension contribution or an
+   * employer contribution, so a plan without either is unchanged byte for byte.
+   */
+  pensionContributions?: number;
+  /** Issue #149: per-person pension contribution outcome; present only with `pensionContributions`. */
+  pensionContributionEntries?: PensionContributionRowEntry[];
 }
 
 /** CPP-5: a stated limitation of the s.58(2) component result. */
@@ -1344,6 +1466,11 @@ export interface ProjectionResult {
    * plan without employment income is unchanged byte for byte.
    */
   payrollDisclosures?: string[];
+  /**
+   * Issue #149: pension-contribution limitations and named reasons. Present
+   * only when non-empty, so a plan without the new inputs is unchanged.
+   */
+  pensionContributionDisclosures?: string[];
   /**
    * Registry-backed rule components. VALID-2 includes the pre-existing VALID-1
    * components plus locked-in, derived-tax-year, estate, age-basis and payroll
