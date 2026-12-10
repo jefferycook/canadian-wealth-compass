@@ -345,6 +345,30 @@ function relationshipToPlanType(
 /* People                                                              */
 /* ------------------------------------------------------------------ */
 
+/**
+ * A person's answer from an answer table, read from the table's own entries
+ * only. A plain object also answers names every object has ("constructor",
+ * "toString", "__proto__"...), and such a value is not an answer: a person
+ * with no entry of their own has not answered, whatever their id (issue #158).
+ */
+function ownAnswer(
+  table: Readonly<Record<string, CollectionAnswer>>,
+  id: string,
+): CollectionAnswer {
+  return Object.prototype.hasOwnProperty.call(table, id)
+    ? (table[id] ?? "not_answered")
+    : "not_answered";
+}
+
+/**
+ * True for an id that is the name of something every object has. The engine
+ * keeps balances and results in plain tables keyed by id, where such a name
+ * reads as an existing entry before anything is stored under it (issue #158).
+ */
+function isInheritedName(id: string): boolean {
+  return id in Object.prototype;
+}
+
 function mapEmploy(
   profile: HouseholdProfile,
   p: ProfilePerson,
@@ -352,7 +376,7 @@ function mapEmploy(
   asOf: Date,
 ): number | null {
   const path = `employment[${p.id}]`;
-  const answer = profile.employment.answerByPerson[p.id] ?? "not_answered";
+  const answer = ownAnswer(profile.employment.answerByPerson, p.id);
   const items = profile.employment.items.filter((e) => e.earnerId === p.id);
   checkCollection(path, answer, items.length, issues);
   if (answer === "not_answered") return null;
@@ -463,7 +487,7 @@ function mapPensions(
   asOf: Date,
 ): { pen: PersonDraft["pen"]; bridge: BridgeDraft } {
   const path = `pensions[${p.id}]`;
-  const answer = profile.pensions.answerByPerson[p.id] ?? "not_answered";
+  const answer = ownAnswer(profile.pensions.answerByPerson, p.id);
   const items = profile.pensions.items.filter((w) => w.memberId === p.id);
   checkCollection(path, answer, items.length, issues);
   for (const w of items) {
@@ -1686,6 +1710,15 @@ function mapWindfalls(
   return out;
 }
 
+function reportInheritedName(collection: string, id: string, issues: Issues): void {
+  issues.add(
+    "VALUE_NOT_USABLE",
+    `${collection}[${id}]`,
+    true,
+    `The id "${id}" is the name of something every object has. The engine keeps its figures in tables keyed by id, where this name would read as an entry that was never stored, so it cannot be used as an id.`,
+  );
+}
+
 /* ------------------------------------------------------------------ */
 /* Entry point                                                         */
 /* ------------------------------------------------------------------ */
@@ -1735,6 +1768,9 @@ export function profileToDraft(
     ["otherIncome", profile.otherIncome.items],
     ["windfalls", profile.windfalls.items],
   ];
+  for (const p of profile.people) {
+    if (isInheritedName(p.id)) reportInheritedName("people", p.id, issues);
+  }
   for (const [name, items] of collections) {
     const seen = new Set<string>();
     const repeated = new Set<string>();
@@ -1747,6 +1783,7 @@ export function profileToDraft(
         `More than one ${name} record has the id "${id}". The engine keeps its figures by id, so they would be confused with one another.`,
       );
     }
+    for (const id of seen) if (isInheritedName(id)) reportInheritedName(name, id, issues);
   }
 
   const people: PersonDraft[] = [];
