@@ -26,6 +26,8 @@ import type {
 } from "./planning/scenario";
 import type { Opportunity } from "./planning/opportunities";
 import type { ProfileViewData } from "./planning/profile/serverView";
+import type { AnswerInput } from "./guided/journey";
+import type { GuidedLoad, GuidedOutlook, GuidedSnapshot } from "./guided/store";
 
 import type {
   CashflowView,
@@ -119,11 +121,35 @@ export const deletePlan = createServerFn({ method: "POST" })
     return { ok: true as const };
   });
 
+/* ------------------------------------------------------------------ */
+/* The one gate in front of every figure (issue #141, item 8)          */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Every server function below that computes a figure from a draft calls this
+ * first, whether the draft came from the browser or from storage. A draft
+ * with no stored profile passes, exactly as before. A draft that carries a
+ * profile passes only when the gated view of #130 (`buildProfileView`) of
+ * that same draft is `ready`. The guard holds no rule of its own: a refused
+ * draft gets the view's blocked state (reason and blocking issues) and no
+ * figure, as a `ProjectionBlockedError` (guided/gate.ts).
+ */
+async function requireProjectable(draft: PlanDraft): Promise<void> {
+  if (draft == null || draft.profile === undefined) return;
+  const [{ buildProfileView }, { blockedFromView, ProjectionBlockedError }] = await Promise.all([
+    import("./planning/profile/serverView"),
+    import("./guided/gate"),
+  ]);
+  const blocked = blockedFromView(buildProfileView(draft));
+  if (blocked) throw new ProjectionBlockedError(blocked);
+}
+
 /** Run the projection for a draft and return only the numbers the UI shows. */
 export const runProjection = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: { draft: PlanDraft }) => input)
   .handler(async ({ data }): Promise<PlanOutput> => {
+    await requireProjectable(data.draft);
     const [{ normalizeDraft }, { runPlan }, { summarize }] = await Promise.all([
       import("./planning/draft"),
       import("./planning/engine"),
@@ -141,6 +167,7 @@ export const analyzePlan = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: { draft: PlanDraft }) => input)
   .handler(async ({ data }): Promise<PlanAnalysis> => {
+    await requireProjectable(data.draft);
     const [{ normalizeDraft }, { runPlan }, { summarize }, analysis, levers] = await Promise.all([
       import("./planning/draft"),
       import("./planning/engine"),
@@ -172,6 +199,7 @@ export const simulatePlan = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: { draft: PlanDraft; levers: LeverSettings }) => input)
   .handler(async ({ data }): Promise<LeverSimulation> => {
+    await requireProjectable(data.draft);
     const [{ normalizeDraft }, levers] = await Promise.all([
       import("./planning/draft"),
       import("./planning/levers"),
@@ -201,6 +229,7 @@ export const runScenarioFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: { draft: PlanDraft; patch: ScenarioPatch }) => input)
   .handler(async ({ data }): Promise<ScenarioRun> => {
+    await requireProjectable(data.draft);
     const { runScenario } = await import("./planning/scenario");
     return runScenario(data.draft, data.patch ?? {});
   });
@@ -210,6 +239,7 @@ export const compareStrategiesFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: { draft: PlanDraft }) => input)
   .handler(async ({ data }): Promise<StrategyComparison> => {
+    await requireProjectable(data.draft);
     const { runStrategyComparison } = await import("./planning/scenario");
     return runStrategyComparison(data.draft);
   });
@@ -219,6 +249,7 @@ export const simulateScenario = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: { draft: PlanDraft; patch: ScenarioPatch }) => input)
   .handler(async ({ data }): Promise<ScenarioSet> => {
+    await requireProjectable(data.draft);
     const { runScenarioSet } = await import("./planning/scenario");
     return runScenarioSet(data.draft, data.patch ?? {});
   });
@@ -228,6 +259,7 @@ export const planOpportunities = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: { draft: PlanDraft }) => input)
   .handler(async ({ data }): Promise<Opportunity[]> => {
+    await requireProjectable(data.draft);
     const { buildOpportunities } = await import("./planning/opportunities");
     return buildOpportunities(data.draft);
   });
@@ -432,6 +464,7 @@ export const compareScenarios = createServerFn({ method: "POST" })
   .inputValidator((input: { planId: string; scenarioIds: string[] }) => input)
   .handler(async ({ data, context }): Promise<ScenarioComparison> => {
     const { draft } = await requireOwnedPlan(context.supabase, data.planId);
+    await requireProjectable(draft);
 
     const { data: rows, error } = await context.supabase
       .from("plan_scenarios")
@@ -487,6 +520,7 @@ export const previewScenarioPromotion = createServerFn({ method: "POST" })
       import("./planning/scenario-persist"),
     ]);
     const { draft } = await requireOwnedPlan(context.supabase, data.planId);
+    await requireProjectable(draft);
     const row = await requireScenarioOfPlan(context.supabase, data.planId, data.scenarioId);
     const parsed = parseStoredScenario(row.overrides, row.schema_version);
     if (!parsed.ok) throw new Error(parsed.reason);
@@ -509,6 +543,12 @@ export const promoteScenarioToBaseline = createServerFn({ method: "POST" })
     ]);
 
     const { draft } = await requireOwnedPlan(context.supabase, data.planId);
+    // Issue #141: promotion rewrites the plan's engine fields, and a stored
+    // profile would no longer describe the plan. Refused for such a plan.
+    if (draft != null && draft.profile !== undefined) {
+      const { ProfilePlanPromotionRefusedError } = await import("./guided/gate");
+      throw new ProfilePlanPromotionRefusedError();
+    }
     const row = await requireScenarioOfPlan(context.supabase, data.planId, data.scenarioId);
 
     const parsed = parseStoredScenario(row.overrides, row.schema_version);
@@ -521,4 +561,85 @@ export const promoteScenarioToBaseline = createServerFn({ method: "POST" })
       .eq("id", data.planId);
     if (upErr) throw new Error(upErr.message);
     return { ok: true as const, unsupported: promoted.unsupported };
+  });
+
+/* ------------------------------------------------------------------ */
+/* Guided Mode: load, save one answer, outlook (issue #141)            */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Ids for the people of a plan's profile before it is first stored: the same
+ * on every request for that plan (the profile conversion adds "person_").
+ * A partner added later gets a random id and is stored with the answer.
+ */
+function idOptions(planId: string) {
+  let n = 0;
+  return {
+    initialIds: () => `${planId}_${++n}`,
+    newPersonId: () => `person_${crypto.randomUUID()}`,
+  };
+}
+
+/**
+ * The journey for a saved plan: its profile, the answers kept beside it,
+ * where each stage stands, where the consumer lands and the named gaps.
+ * Writes nothing and returns no figure.
+ */
+export const loadGuidedJourney = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { planId: string }) => input)
+  .handler(async ({ data, context }): Promise<GuidedLoad> => {
+    const { loadJourney } = await import("./guided/store");
+    const { draft } = await requireOwnedPlan(context.supabase, data.planId);
+    return loadJourney(draft, { asOf: new Date(), ...idOptions(data.planId) });
+  });
+
+export type SaveGuidedAnswerResult =
+  | { status: "saved"; snapshot: GuidedSnapshot }
+  | { status: "invalid"; errors: string[] }
+  | { status: "refused"; reason: string };
+
+/**
+ * Save one answer. The profile is stored inside the plan's draft through
+ * `attachProfile`, the one writer of #130; nothing else writes it. Returns
+ * no figure.
+ */
+export const saveGuidedAnswer = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(
+    (input: { planId: string; questionId: string; personId: string | null; answer: AnswerInput }) =>
+      input,
+  )
+  .handler(async ({ data, context }): Promise<SaveGuidedAnswerResult> => {
+    const { saveAnswerToDraft } = await import("./guided/store");
+    const { draft } = await requireOwnedPlan(context.supabase, data.planId);
+    const r = saveAnswerToDraft(draft, data.questionId, data.personId ?? null, data.answer, {
+      asOf: new Date(),
+      ...idOptions(data.planId),
+    });
+    if (r.status !== "saved") return r;
+    const { error } = await context.supabase
+      .from("plans")
+      .update({ draft: r.draft as unknown as Json })
+      .eq("id", data.planId);
+    if (error) throw new Error(error.message);
+    return { status: "saved", snapshot: r.snapshot };
+  });
+
+/**
+ * The outlook for a saved plan, from the gated view of #130 and nowhere
+ * else. Blocked: the reason and the blocking issues as named gaps, no figure
+ * and no capability label. Ready: the outlook and its capability label, for
+ * Ontario; another province gets a named "not yet available" state.
+ */
+export const guidedOutlookFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { planId: string }) => input)
+  .handler(async ({ data, context }): Promise<GuidedOutlook> => {
+    const [{ buildProfileView }, { guidedOutlookFromView }] = await Promise.all([
+      import("./planning/profile/serverView"),
+      import("./guided/store"),
+    ]);
+    const { draft } = await requireOwnedPlan(context.supabase, data.planId);
+    return guidedOutlookFromView(buildProfileView(draft), draft);
   });
