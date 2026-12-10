@@ -1019,3 +1019,44 @@ and indexation-off modes, and unchanged plans without the record). Evidence:
   flag). Rows and summaries of the frozen plans are byte-identical to main.
 - Canonical specification: §9.8 (Amendment OPT-1), awaiting ratification.
   Evidence: `docs/OPTIMIZE-131-EVIDENCE.md`.
+
+---
+
+## Issue #149: Workplace pension contributions (specification Amendment PEN-1, awaiting ratification)
+
+- Inputs (`types.ts`, all optional): `PersonInput.pensionContribution`,
+  `AccountInput.employerContrib` and `employerContribEnd`;
+  `IncomeComponents.rppDeduction`; `PENSION_CONTRIBUTION_LIMITATIONS`;
+  `PensionContributionRowEntry`; row fields `pensionContributions` and
+  `pensionContributionEntries`; result field `pensionContributionDisclosures`.
+- `computeTax` (`tax.ts`): deducts `rppDeduction` in computing income ahead of
+  the RRSP and enhanced CPP deductions; without it the original expressions
+  run unchanged.
+- Projection: member contribution withheld from pay in working years (indexed,
+  never more than pay); DCPP `contrib` deductible as the member's own
+  contribution (methodology change); employer contribution added to a DCPP
+  outside household cash and tax, refused elsewhere; the RRSP claim is
+  measured after the pension deduction; new UNSUPPORTED components
+  `pension.memberContributionUnrecorded`,
+  `pension.employerContributionRefused`,
+  `pension.contributionNotSupportedByPay` and
+  `pension.contributionAfterConversion` (the last can reverse a comparison).
+  A DCPP `contrib` is made only while the plan's member is alive and has
+  employment income and the account is in its accumulation stage (before its
+  conversion age); in any other year nothing is taken from household cash.
+  The employer contribution stops at the same ends. A contribution the
+  recorded pay does not support before retirement is refused; the member's
+  two contribution inputs together are limited to the year's employment
+  income; a contribution entered past the conversion age while pay continues
+  is not applied and withholds advice.
+- `draft.ts` passes `pensionContribution` through only when present;
+  `summary.ts` surfaces `pensionContributions` and the disclosures.
+- Anchors: unchanged (all seven F0-1 values, F0-2 to F0-4, every VERIFIED
+  flag). Rows and results of the twelve shared fixture plans are
+  bit-identical to main apart from the four new, never-engaged registry
+  entries (evidence §8, §13 and §14).
+- Tests: `pension-contributions.test.ts` (30 tests). One existing
+  non-protected expectation outside the permitted files is corrected, with
+  the owner's approval of 2026-12-10 (backlog PEN-1).
+- Canonical specification: §1.18 (Amendment PEN-1), awaiting ratification.
+  Evidence: `docs/PENSION-CONTRIBUTIONS-149-EVIDENCE.md`.

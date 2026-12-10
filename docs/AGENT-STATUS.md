@@ -4,7 +4,7 @@ Maintained by whichever agent finds an issue. Purpose: ChatGPT, Claude and Lovab
 can all see current blockers without Jeff relaying them. Update the entry until it is
 resolved, then move it to **Resolved**.
 
-**Last updated:** issue #131 evaluation core, first-year surplus correction and debt allocations proposed (spec Amendment OPT-1, awaiting ratification; no anchor moves) · 2026-12-09
+**Last updated:** issue #149 workplace pension contributions proposed (spec Amendment PEN-1, awaiting ratification; independently verified; no anchor moves) · 2026-12-10
 
 **Current anchors (of record): 197,944 / 405,474 / 1,599,948**, plus the
 frozen-bracket single-filer variant at **282,373**, the Manitoba locked-in
@@ -53,6 +53,39 @@ re-pinned exactly those six values and changed no engine code.
 
 
 ---
+
+## Issue #149 workplace pension contributions: proposed, awaiting ratification (Amendment PEN-1)
+
+Draft pull request for issue #149. A member's own registered pension plan
+contribution (`PersonInput.pensionContribution`) is withheld from pay and
+deducted (ITA s.147.2(4), s.8(1)(m)); an employer's contribution reaches a DCPP
+without touching household cash or tax and is refused on other accounts; the
+existing DCPP `contrib` becomes deductible. A working member of a workplace
+pension with no recorded contribution engages the UNSUPPORTED
+`pension.memberContributionUnrecorded` and has advice withheld. No anchor,
+golden value or VERIFIED flag changes. The plan member of a DCPP account is
+fixed when the projection begins, so neither the employer's contribution nor
+the deduction follows the account to a survivor, and a DCPP `contrib` is
+made, and deducted, only while the member is alive and has employment income
+and the account is in its accumulation stage (before its conversion age): in
+any other year nothing is taken from household cash, and the employer's
+contribution stops at the same ends. A contribution, the
+member's or an employer's, that the recorded employment income does not
+support before retirement (none recorded, or member contributions above it)
+is refused and engages the UNSUPPORTED
+`pension.contributionNotSupportedByPay`; the member's two contribution inputs
+together are limited to the year's employment income. A contribution entered
+past an account's conversion age while pay continues is not applied and
+engages the UNSUPPORTED `pension.contributionAfterConversion`, which can
+reverse a comparison, so a retirement-date comparison that meets it is
+withheld. No statutory or plan limit is applied to contributions; that is a
+carried limitation and issue #233. The first candidate was independently
+verified on 2026-12-09 (evidence section 13) and the corrected candidate was
+reviewed by a separate agent on 2026-12-11 (evidence section 14). One non-protected
+expectation in `src/lib/planning/profile/profile.test.ts` (outside the
+permitted files) asserted the old no-deduction behaviour and is replaced by
+one asserting the deduction, for the owner's approval. Evidence:
+`docs/PENSION-CONTRIBUTIONS-149-EVIDENCE.md`.
 
 ## Issue #131 evaluation core and debt allocations: proposed, awaiting ratification (Amendment OPT-1)
 
