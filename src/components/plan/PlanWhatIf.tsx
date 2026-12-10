@@ -6,7 +6,7 @@
  * its own, and one combined run. React performs no financial arithmetic.
  */
 
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { RotateCcw } from "lucide-react";
@@ -66,6 +66,9 @@ export function WhatIfWorkspace({
 }) {
   const simulate = useServerFn(simulateScenario);
   const [expenseAge, setExpenseAge] = useState(70);
+  const savingOwnerId = useId();
+  const strategyId = useId();
+  const propertySaleId = useId();
 
   const baseRetSpend = monthlyFromAnnual(draft.spendNeed) ?? 0;
   const baseCurSpend = monthlyFromAnnual(draft.currentSpend) ?? 0;
@@ -225,12 +228,12 @@ export function WhatIfWorkspace({
               />
               {savingOwners.length > 1 ? (
                 <div className="space-y-2">
-                  <Label>Whose account receives it</Label>
+                  <Label htmlFor={savingOwnerId}>Whose account receives it</Label>
                   <Select
                     value={patch.savingOwner ?? ""}
                     onValueChange={(v) => set({ savingOwner: v as "A" | "B" })}
                   >
-                    <SelectTrigger>
+                    <SelectTrigger id={savingOwnerId}>
                       <SelectValue placeholder="Choose an account owner" />
                     </SelectTrigger>
                     <SelectContent>
@@ -308,12 +311,12 @@ export function WhatIfWorkspace({
 
         <ControlCard title="Strategy">
           <div className="space-y-2">
-            <Label>Withdrawal order</Label>
+            <Label htmlFor={strategyId}>Withdrawal order</Label>
             <Select
               value={String(patch.strategy ?? draft.strategy)}
               onValueChange={(v) => set({ strategy: v as NonNullable<ScenarioPatch["strategy"]> })}
             >
-              <SelectTrigger>
+              <SelectTrigger id={strategyId}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -330,7 +333,7 @@ export function WhatIfWorkspace({
         {saleOptions.length > 0 ? (
           <ControlCard title="Property">
             <div className="space-y-2">
-              <Label>Sell a property</Label>
+              <Label htmlFor={propertySaleId}>Sell a property</Label>
               <Select
                 value={patch.propertySale ? String(patch.propertySale.index) : "none"}
                 onValueChange={(v) =>
@@ -342,7 +345,7 @@ export function WhatIfWorkspace({
                   })
                 }
               >
-                <SelectTrigger>
+                <SelectTrigger id={propertySaleId}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
