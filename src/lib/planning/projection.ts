@@ -21,9 +21,9 @@
 import { cppFactor, cppS58SurvivorForYear, cppSurvivorBenefit, oasFactor } from "./benefits";
 import {
   lifMaximumFor,
-  maxUnlockPctAtAge,
   rrifMinFactor,
   tryUnlockRule,
+  unlockRightAtAge,
 } from "./registered";
 import {
   applyDistributionsToAcb,
@@ -223,10 +223,17 @@ export function projection(
     // boolean becomes a cumulative unlocked fraction. `true` means the
     // account's previous unlock percentage was already taken (1.0 when the
     // percentage is not recoverable); absent/false means nothing is unlocked.
+    //
+    // B0-1 (issue #99): the legacy flag recorded the PARTIAL right only, so it
+    // consumes that right and is capped at the rule's partial percentage. It
+    // must not consume Manitoba's separate age-65 balance right.
     const legacySplit = (a as AccountInput & { _split?: boolean })._split === true;
+    const legacyRule = legacySplit ? tryUnlockRule(a.juris) : undefined;
+    const legacyCapPct =
+      legacyRule && legacyRule.partialPct > 0 ? legacyRule.partialPct : 100;
     const unlockedFraction = legacySplit
       ? a.unlock > 0
-        ? Math.min(1, a.unlock / 100)
+        ? Math.min(1, Math.min(a.unlock, legacyCapPct) / 100)
         : 1
       : 0;
     return {
@@ -235,6 +242,7 @@ export function projection(
       ret: accountReturn(a, inputs.eqRet, inputs.fiRet),
       owner: couple && (a.owner === "B" || a.owner === "JOINT") ? a.owner : "A",
       unlockedFraction,
+      unlockRightsUsed: legacySplit ? { partial: true } : {},
     };
   });
   override.acctMod?.(accts);
@@ -487,8 +495,15 @@ export function projection(
       }
       const idx = pIndex[a.owner] ?? 0;
       const ageNow = people[idx]!.curAge + off;
-      const maxPct = maxUnlockPctAtAge(jr, ageNow);
-      if (maxPct <= 0) continue;
+      // B0-1 (issue #99): each statutory right is consumed independently.
+      const right = unlockRightAtAge(jr, ageNow);
+      if (!right) continue;
+      const used = (a.unlockRightsUsed ??= {});
+      // UnlockRule.oneTime guard: one exercise of any right forecloses all
+      // further unlocking (federal: less than 50% forfeits the remainder).
+      if (jr.oneTime && (used.partial || used.full)) continue;
+      if (right.singleExercise && used[right.kind]) continue;
+      const maxPct = right.cumulativePct;
       const desired = requestedUnlock;
       if (desired <= 0) continue;
       // Cumulative target fraction of the ORIGINAL locked-in money.
@@ -521,7 +536,10 @@ export function projection(
       if (moved <= 0.01) {
         // A retention cap may prevent even a dust transfer. Do not consume the
         // entitlement unless the requested incremental transfer was completed.
-        if (!retentionCapped) a.unlockedFraction = target;
+        if (!retentionCapped) {
+          a.unlockedFraction = target;
+          used[right.kind] = true;
+        }
         continue;
       }
       const balanceBeforeMove = a.bal;
@@ -539,6 +557,12 @@ export function projection(
         target,
         already + (moved / balanceBeforeMove) * remainingFrac,
       );
+      // A single-exercise right is consumed by this transfer even when the
+      // retention cap moved less than requested; a multi-exercise right is
+      // consumed only once its target is reached.
+      if (right.singleExercise || a.unlockedFraction >= target - 1e-9) {
+        used[right.kind] = true;
+      }
       // §13.2 — an APPROXIMATE component must be flagged wherever the number
       // it produces is displayed. The entitlement drives HOW MUCH moves, so it
       // needs its own disclosure, not just the destination vehicle.
@@ -560,21 +584,28 @@ export function projection(
           `${jr.name}: the destination vehicle for unlocked locked-in money is modelled as an ${jr.destinationType} but has not been verified against the regulator.`,
         );
       }
-      const dest = accts.find((d) => d.id === a._unlockDestId);
+      // The destination vehicle is a property of the exercised right.
+      const dest = accts.find(
+        (d) => d.id === a._unlockDestId && d.type === right.destinationType,
+      );
       if (dest) {
         dest.bal += moved;
         dest.acb += moved;
       } else {
-        const destId = a.id + "_unlk";
+        // A right landing in a different vehicle from an earlier one gets
+        // its own account rather than reusing the first destination's id.
+        const destId = a._unlockDestId
+          ? `${a.id}_unlk_${right.destinationType}`
+          : a.id + "_unlk";
         a._unlockDestId = destId;
         accts.push({
           id: destId,
           name:
             (a.name || "LIRA") +
-            (jr.destinationType === "PRRIF"
+            (right.destinationType === "PRRIF"
               ? " (unlocked\u2192PRRIF)"
               : " (unlocked\u2192RRSP)"),
-          type: jr.destinationType,
+          type: right.destinationType,
           owner: a.owner,
           bal: moved,
           acb: moved,
@@ -590,6 +621,7 @@ export function projection(
           wdStart: 0,
           wdEnd: 0,
           unlockedFraction: 0,
+          unlockRightsUsed: {},
         });
       }
       if (a.type !== "LIF") a.type = "LIF"; // the still-locked remainder

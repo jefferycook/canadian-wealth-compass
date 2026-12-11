@@ -1450,6 +1450,13 @@ export interface WorkingAccount extends AccountInput {
    * read at load time for saved-plan compatibility.
    */
   unlockedFraction?: number;
+  /**
+   * B0-1 (issue #99): statutory unlocking rights already exercised on this
+   * account, consumed independently. Exercising Manitoba's age-55 `partial`
+   * right leaves its age-65 `full` right available; under a `oneTime` rule any
+   * exercise forecloses further unlocking.
+   */
+  unlockRightsUsed?: { partial?: boolean; full?: boolean };
   /** @deprecated Batch 0C legacy flag, migrated to `unlockedFraction` on load. */
   _split?: boolean;
   /** Id of the destination account created by an unlock from this account. */
