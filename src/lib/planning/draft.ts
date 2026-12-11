@@ -15,6 +15,7 @@ import type {
   AccountType,
   BridgeInput,
   BridgeSourceClass,
+  CppComponentInput,
   ExpenseInput,
   HardAssetInput,
   LiabilityInput,
@@ -106,6 +107,14 @@ export interface PersonDraft {
   employ: number | null;
   deathAge: number | null;
   cpp: BenefitDraft;
+  /**
+   * Issue #124: optional CPP component record (annual, age-65 basis) read by
+   * the s.58(2) survivor's-pension component path. Absent on every plan saved
+   * before this field existed, and absent whenever the three portions were
+   * left blank. Intake stores only a complete record that passed
+   * `validateCppComponentInput()`; it is never derived from `cpp.amt`.
+   */
+  cppComponents?: CppComponentInput | null;
   oas: BenefitDraft;
   pen: BenefitDraft;
   bridge: BridgeDraft;
@@ -189,6 +198,15 @@ export function accountTypeLabel(t: AccountType): string {
 const num = (v: number | null | undefined, fallback: number) =>
   v == null || Number.isNaN(v) ? fallback : v;
 
+/** The three portions only, copied as entered: never rounded, derived or defaulted. */
+function copyCppComponents(c: CppComponentInput): CppComponentInput {
+  return {
+    base: c.base,
+    firstAdditional: c.firstAdditional,
+    secondAdditional: c.secondAdditional,
+  };
+}
+
 function normalizePerson(p: PersonDraft): PersonInput {
   const curAge = effectiveCurrentAge(p.dob, p.curAge);
   if (curAge == null) {
@@ -209,6 +227,9 @@ function normalizePerson(p: PersonDraft): PersonInput {
     employ: num(p.employ, 0),
     deathAge: num(p.deathAge, 0),
     cpp: { amt: num(p.cpp.amt, 0), age: num(p.cpp.age, 65) },
+    // Pass-through only (#124): no key at all when there is no record, so a
+    // plan without it normalizes exactly as before. The engine validates it.
+    ...(p.cppComponents != null ? { cppComponents: copyCppComponents(p.cppComponents) } : {}),
     oas: { amt: num(p.oas.amt, 0), age: num(p.oas.age, 65) },
     pen: { amt: num(p.pen.amt, 0), age: num(p.pen.age, 65) },
     bridge: normalizeBridge(p.bridge),
@@ -285,6 +306,7 @@ export function draftFromInputs(p: PlanInputs): PlanDraft {
       employ: x.employ,
       deathAge: x.deathAge,
       cpp: { ...x.cpp },
+      ...(x.cppComponents != null ? { cppComponents: copyCppComponents(x.cppComponents) } : {}),
       oas: { ...x.oas },
       pen: { ...x.pen },
       bridge: { ...x.bridge },

@@ -22,6 +22,7 @@ import {
 import { annualFromMonthly } from "@/lib/planning/units";
 import { ageFromDob, effectiveCurrentAge } from "@/lib/planning/ages";
 import { BenefitEstimator } from "@/components/plan/BenefitEstimator";
+import { CppComponentFields } from "@/components/plan/cpp-components";
 import { monthlyMortgagePayment } from "@/lib/planning/estimates";
 import type { BridgeDraft, PersonDraft, PlanDraft } from "@/lib/planning/draft";
 import {
@@ -360,6 +361,18 @@ function IncomeStep({ draft, onChange }: StepProps) {
             max={70}
             onChange={(v) => onChange(patchPerson(draft, i, { cpp: { ...p.cpp, age: v } }))}
           />
+          {draft.people.length > 1 ? (
+            <CppComponentFields
+              key={`cpp-components-${p.id}`}
+              person={p}
+              onChange={(next) =>
+                onChange({
+                  ...draft,
+                  people: draft.people.map((x, k) => (k === i ? next : x)),
+                })
+              }
+            />
+          ) : null}
           <MonthlyMoneyField
             label="OAS at 65 (per month)"
             annualValue={p.oas.amt}
