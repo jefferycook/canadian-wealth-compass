@@ -538,3 +538,42 @@ Outstanding:
 * only fill-in-turn allocations are generated; proportional splits are not;
 * registered saving destinations (#132), CPP/OAS timing (#133) and the
   coordinated plan (#134) build on this core.
+
+## PEN-1 Workplace pension contributions (issue #149): proposed, awaiting ratification
+
+Before this change the engine had no model of what a member pays into a
+workplace pension: a defined-benefit member's contribution was neither taken
+from pay nor deducted, a DCPP `contrib` was paid from household cash with no
+deduction, and no employer money existed. Issue #149 adds the optional
+`PersonInput.pensionContribution` (withheld from pay, deducted under ITA
+s.147.2(4) and s.8(1)(m)), the optional `AccountInput.employerContrib` and
+`employerContribEnd` (DCPP only; refused on every other account type), makes
+the existing DCPP `contrib` deductible as the member's own contribution, and
+engages the UNSUPPORTED `pension.memberContributionUnrecorded` for a working
+member of a workplace pension whose contribution is not recorded. No protected
+value moves. Specification §1.18 (Amendment PEN-1) is awaiting the owner's
+exact-SHA authorization. Evidence: `docs/PENSION-CONTRIBUTIONS-149-EVIDENCE.md`.
+
+Outstanding:
+
+* a pension contribution is made only while the plan's member is alive and
+  has employment income and, for a DCPP, the account is in its accumulation
+  stage (before its conversion age); a contribution that continues during a
+  leave, a disability or a period of reduced pay (prescribed compensation) is
+  not modelled, and one the recorded pay does not support before retirement
+  is refused (`pension.contributionNotSupportedByPay`); a contribution
+  entered past the conversion age while pay continues is not applied and
+  withholds advice (`pension.contributionAfterConversion`);
+* no statutory or plan limit is applied to the amount contributed beyond the
+  year's employment income: the money purchase limit, the 18% of compensation
+  test and plan terms are issue #233;
+* the profile mapping (#150) still blocks the plans this unblocks;
+* the pension adjustment is not derived from contributions (RRSP room in later
+  years); one contribution amount for all pay; past-service purchases,
+  additional voluntary contributions and contribution holidays are not
+  modelled;
+* the provincial effect is verified against Form ON428 only; B.C. and Alberta
+  forms were not read;
+* an employer contribution to a group RRSP (taxable and pensionable,
+  deductible by the member as an RRSP contribution) is refused, not modelled;
+  employer matching formulas are #139.

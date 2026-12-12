@@ -64,6 +64,11 @@ export interface PlanYearDetail {
    * from `afterTax`. Present only in a year with employment income.
    */
   payrollPremiums?: number;
+  /**
+   * Issue #149: registered pension plan contributions withheld from pay,
+   * already deducted from `afterTax`. Present only in a year with one.
+   */
+  pensionContributions?: number;
   spendTarget: number;
   shortfall: number;
   contributions: number;
@@ -205,6 +210,9 @@ export function summarize(P: PlanResult): PlanOutput {
     marginalRate: r.margRate,
     afterTax: round(r.afterTax),
     ...(r.payrollPremiums != null ? { payrollPremiums: round(r.payrollPremiums) } : {}),
+    ...(r.pensionContributions != null
+      ? { pensionContributions: round(r.pensionContributions) }
+      : {}),
     spendTarget: round(r.spendTarget),
     shortfall: round(r.shortfall),
     contributions: round(r.contribTotal),
@@ -258,6 +266,7 @@ export function summarize(P: PlanResult): PlanOutput {
         ...P.nonregDisclosures,
         ...P.lockedInDisclosures,
         ...(P.payrollDisclosures ?? []),
+        ...(P.pensionContributionDisclosures ?? []),
       ]),
     ],
   };

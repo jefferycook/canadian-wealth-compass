@@ -210,9 +210,21 @@ export function computeTax(
   // Issue #129: premiums arrive only as explicit inputs. With none, every
   // line below is evaluated exactly as before.
   const payroll = inc.payroll;
-  const taxable = payroll
-    ? Math.max(0, gross - deduction - enhancedCppDeduction(payroll))
-    : Math.max(0, gross - deduction);
+  // Issue #149: registered pension plan contributions (ITA s.147.2(4)) are
+  // deducted in computing income from employment (s.8(1)(m), subdivision a),
+  // ahead of the subdivision e deductions (RRSP, s.60(i); enhanced CPP,
+  // s.60(e.1)). Every deduction reduces net income (line 23600), so the
+  // phase-outs, the OAS recovery tax and the Ontario Health Premium follow.
+  // Ontario taxable income is federal taxable income (Form ON428 line 1:
+  // "Enter your taxable income from line 26000 of your return"). With no
+  // deduction the original expressions run unchanged.
+  const rpp = Math.max(0, inc.rppDeduction ?? 0);
+  const taxable =
+    rpp > 0
+      ? Math.max(0, gross - rpp - deduction - (payroll ? enhancedCppDeduction(payroll) : 0))
+      : payroll
+        ? Math.max(0, gross - deduction - enhancedCppDeduction(payroll))
+        : Math.max(0, gross - deduction);
   const netIncome = taxable;
 
 

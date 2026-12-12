@@ -49,6 +49,8 @@ import { strategyOrder } from "./strategy";
 import {
   bridgeIsPensionEligible,
   PAYROLL_PREMIUM_LIMITATIONS,
+  PENSION_CONTRIBUTION_LIMITATIONS,
+  type PensionContributionRowEntry,
   type EmployeePayrollPremiums,
   type PayrollPremiumRowEntry,
   type PayrollUnsupportedCode,
@@ -273,6 +275,16 @@ export function projection(
 
   /** Owner index into the people/P arrays. */
   const oi = (a: WorkingAccount) => pIndex[a.owner] ?? 0;
+  /**
+   * Issue #149: the member of each defined-contribution pension account, fixed
+   * when the projection begins. At a death the account's owner becomes the
+   * survivor (step 1), but the survivor is not a member of the deceased's
+   * plan: neither an employer contribution nor a pension deduction may follow
+   * the account to them.
+   */
+  const dcppMemberOf: Record<string, number> = Object.fromEntries(
+    accts.filter((a) => a.type === "DCPP").map((a) => [a.id, oi(a)]),
+  );
 
   /**
    * Joint non-registered accounts split taxable income 50/50 between spouses;
@@ -351,6 +363,8 @@ export function projection(
   const nonregDisclosures = new Set<string>();
   /** Issue #129: payroll-premium limitations and unsupported-case reasons. */
   const payrollDisclosures = new Set<string>();
+  /** Issue #149: pension-contribution limitations and named reasons. */
+  const pensionDisclosures = new Set<string>();
   /** The most recent closed year of each person's ledger. */
   let lastClosedRoom: PersonRoomYear[] = [];
   const roomValidationErrors = ledgers.flatMap((l) => l.validationErrors);
@@ -861,12 +875,204 @@ export function projection(
 
     let contribTotal = 0;
     const contribBy: Record<string, number> = {};
+    // Issue #149: `contrib` on an account that began the projection as a DCPP
+    // is the member's own contribution to a registered pension plan. The
+    // projection treats such a contribution as made from pay. That is an
+    // inference from ITA s.147.1(8)(a): a plan becomes revocable when a
+    // member's pension adjustment exceeds the lesser of the money purchase
+    // limit and 18% of the compensation the participating employer pays in
+    // the year. So it is made only in a year in which the plan's member is
+    // alive, has employment income, and the account is a DCPP in its
+    // accumulation stage, and never for more than the pay that is left after
+    // the contribution entered on the person. In any other year nothing is
+    // taken from household cash and nothing is added to the account:
+    //  - after the member's death (the survivor is not a member of the plan);
+    //  - from the member's retirement age on (pay has stopped);
+    //  - from the account's conversion age on, or after an unlock (it has
+    //    left the accumulation stage).
+    // Two cases cannot be established, and each engages a named component:
+    //  - a contribution entered for a year before the member's retirement age
+    //    that the recorded employment income does not support (none recorded,
+    //    or contributions larger than it). Pay may be missing from the plan,
+    //    or the contribution may continue on prescribed compensation (a
+    //    leave, a disability), which the projection does not model. The
+    //    unsupported amount is not applied:
+    //    `pension.contributionNotSupportedByPay`;
+    //  - a contribution entered past the account's conversion age while the
+    //    member still has pay. The conversion age and the contribution cannot
+    //    both be right, and which is wrong can reverse a comparison of
+    //    retirement dates: `pension.contributionAfterConversion`.
+    let contributionNotSupportedByPayThisRow = false;
+    let contributionAfterConversionThisRow = false;
+    // Pay left this year for each member's own pension contributions. The
+    // contribution entered on the person is withheld at source and comes
+    // first; DCPP contributions then share what remains, so the two inputs
+    // together never exceed the year's employment income.
+    const memberPayLeft = people.map((person, i) => {
+      if (!alive[i]) return 0;
+      const pay = raw[i]!.employInc;
+      const pc = person.pensionContribution;
+      const onPerson = pc != null && Number.isFinite(pc) && pc > 0 ? Math.min(pc * infFac, pay) : 0;
+      return Math.max(0, pay - onPerson);
+    });
     for (const a of accts) {
-      if (a.contrib > 0 && (a.contribEnd === 0 || ages[oi(a)]! <= a.contribEnd)) {
-        // Client-asserted: a statement of fact about the client's own life.
-        // Honoured even when room is unknown; flagged, never silently re-routed.
-        applyContribution(a, a.contrib * infFac, "asserted");
+      if (!(a.contrib > 0)) continue;
+      const m = dcppMemberOf[a.id];
+      if (m === undefined) {
+        if (a.contribEnd === 0 || ages[oi(a)]! <= a.contribEnd) {
+          // Client-asserted: a statement of fact about the client's own life.
+          // Honoured even when room is unknown; flagged, never silently re-routed.
+          applyContribution(a, a.contrib * infFac, "asserted");
+        }
+        continue;
       }
+      // The end age is the member's, not that of whoever owns the account
+      // after a rollover.
+      if (!(a.contribEnd === 0 || ages[m]! <= a.contribEnd)) continue;
+      const label = a.name || a.id;
+      if (!alive[m]) {
+        pensionDisclosures.add(
+          `${label}: the member of this defined-contribution pension has died. Contributions to it stop at the death; none is taken from household cash and none is added to the account afterwards.`,
+        );
+        continue;
+      }
+      const retired = ages[m]! >= (people[m]!.retAge || 999);
+      const paid = raw[m]!.employInc > 0;
+      // The accumulation stage ends at the account's conversion age: from
+      // that age the projection pays income from it as a LIF (`isRRIFnow`,
+      // `isLockedIn`), although its stored type changes only on an unlock.
+      // With no conversion age entered that is the member's retirement age,
+      // which the retirement rule below already covers without a disclosure.
+      if (a.type !== "DCPP" || (ages[m]! >= convAgeOf(a) && !retired)) {
+        pensionDisclosures.add(
+          `${label}: this account is no longer a defined-contribution pension in its accumulation stage, so the contribution entered for it is not made.`,
+        );
+        if (paid) {
+          contributionAfterConversionThisRow = true;
+          pensionDisclosures.add(
+            `${label}: a contribution is entered for years in which the member still has employment income but this account has already left its accumulation stage. The two cannot both be right. Enter the age the contributions end, at or before the conversion age, or correct the conversion age.`,
+          );
+        }
+        continue;
+      }
+      if (paid) {
+        const wanted = a.contrib * infFac;
+        const applied = Math.min(wanted, memberPayLeft[m]!);
+        if (applied < wanted - 0.005) {
+          contributionNotSupportedByPayThisRow = true;
+          pensionDisclosures.add(
+            `${label}: the member's pension contributions entered are larger than the employment income in at least one year. They are limited to that year's employment income, after the contribution entered on the person.`,
+          );
+        }
+        if (applied > 0) {
+          applyContribution(a, applied, "asserted");
+          memberPayLeft[m] = memberPayLeft[m]! - applied;
+        }
+        continue;
+      }
+      if (retired) {
+        // Retired: the contribution stops with pay. A blank end age already
+        // means this; an end age entered beyond it is disclosed.
+        if (a.contribEnd !== 0) {
+          pensionDisclosures.add(
+            `${label}: contributions to this defined-contribution pension are entered to age ${a.contribEnd}, beyond the member's last year of employment income. A pension contribution is made from pay, so none is made after it stops.`,
+          );
+        }
+        continue;
+      }
+      contributionNotSupportedByPayThisRow = true;
+      pensionDisclosures.add(
+        `${label}: a contribution to this defined-contribution pension is entered for a year before the member's retirement age in which no employment income is recorded. A pension contribution is made from pay. Whether pay is missing from the plan, or the contribution continues during a leave or a disability, cannot be established, so it is not applied.`,
+      );
+    }
+    // Issue #149: an employer's contribution is added to the account without
+    // touching household cash (it is not in `contribTotal`) and is not income
+    // to the member (ITA s.6(1)(a)(i)). It is paid in each year the member is
+    // alive and has employment income, indexed as employment income is, up to
+    // `employerContribEnd`, while the account is in its accumulation stage.
+    // Only a DCPP accepts it; on an account of any other type it is refused
+    // with a named reason and not applied. The same two cases as for the
+    // member's contribution cannot be established and engage the same
+    // components. An account without the field is untouched.
+    const employerBy = people.map(() => 0);
+    let employerRefusedThisRow = false;
+    for (const a of accts) {
+      const ec = a.employerContrib;
+      if (ec == null || !Number.isFinite(ec) || !(ec > 0)) continue;
+      // The plan member, not whoever owns the account after a rollover.
+      const idx = dcppMemberOf[a.id] ?? oi(a);
+      const end = a.employerContribEnd ?? 0;
+      const label = a.name || a.id;
+      if (end > 0 && ages[idx]! > end) continue;
+      if (!alive[idx]) {
+        if (dcppMemberOf[a.id] !== undefined) {
+          pensionDisclosures.add(
+            `${label}: the member of this defined-contribution pension has died. The employer contribution entered for it stops at the death and nothing is added to the account afterwards.`,
+          );
+        }
+        continue;
+      }
+      const retired = ages[idx]! >= (people[idx]!.retAge || 999);
+      const paid = raw[idx]!.employInc > 0;
+      if (dcppMemberOf[a.id] === undefined) {
+        // Never a DCPP. Refused in every year it would otherwise be paid,
+        // whether or not pay is recorded.
+        if (retired) continue;
+        employerRefusedThisRow = true;
+        pensionDisclosures.add(
+          `${label}: an employer contribution is entered on a ${a.type} account. Only a defined-contribution pension (DCPP) accepts an employer contribution in this projection; an employer contribution to a group RRSP or any other account is taxable employment income to the member and is not modelled, so it is not applied.`,
+        );
+        continue;
+      }
+      if (retired) {
+        // Retired: the employer's contribution stops with pay. An end age
+        // entered beyond it is disclosed.
+        if (end > 0) {
+          pensionDisclosures.add(
+            `${label}: the employer contribution to this defined-contribution pension is entered to age ${end}, beyond the member's last year of employment income. An employer contributes in respect of pay, so nothing is added after it stops.`,
+          );
+        }
+        continue;
+      }
+      // An account that began as a DCPP and has left its accumulation stage
+      // (its conversion age is reached, or it has been unlocked into a LIF)
+      // takes no further employer money.
+      if (a.type !== "DCPP" || ages[idx]! >= convAgeOf(a)) {
+        pensionDisclosures.add(
+          `${label}: this account is no longer a defined-contribution pension in its accumulation stage, so the employer contribution entered for it is not added.`,
+        );
+        if (paid) {
+          contributionAfterConversionThisRow = true;
+          pensionDisclosures.add(
+            `${label}: a contribution is entered for years in which the member still has employment income but this account has already left its accumulation stage. The two cannot both be right. Enter the age the contributions end, at or before the conversion age, or correct the conversion age.`,
+          );
+        }
+        continue;
+      }
+      if (!paid) {
+        contributionNotSupportedByPayThisRow = true;
+        pensionDisclosures.add(
+          `${label}: an employer contribution to this defined-contribution pension is entered for a year before the member's retirement age in which no employment income is recorded. An employer contributes in respect of pay. Whether pay is missing from the plan, or the contribution continues during a leave or a disability, cannot be established, so it is not applied.`,
+        );
+        continue;
+      }
+      const amt = ec * infFac;
+      a.bal += amt;
+      employerBy[idx]! += amt;
+    }
+    // Issue #149, methodology change: `contrib` on a DCPP account has always
+    // been paid from the household's own cash, so it is the member's own
+    // contribution to a registered pension plan and is deductible in the year
+    // it is made (ITA s.147.2(4)(a); s.8(1)(m)). The loop above makes it only
+    // in a year the plan's member is alive and has employment income and the
+    // account is in its accumulation stage, so whatever was applied here is
+    // that member's pension contribution.
+    const dcppMemberBy = people.map(() => 0);
+    for (const a of accts) {
+      const m = dcppMemberOf[a.id];
+      if (m === undefined) continue;
+      const applied = contribBy[a.id] ?? 0;
+      if (applied > 0) dcppMemberBy[m]! += applied;
     }
     // Engine-generated saving (goal solver, levers, recommendations). These are
     // advice, so they may only use KNOWN legal room, and overflow cascades
@@ -1321,6 +1527,78 @@ export function projection(
       });
     });
 
+    /* --- Issue #149: member contributions to a registered pension plan --- */
+    // `PersonInput.pensionContribution` is withheld from pay in each year the
+    // person has employment income, indexed as employment income is. It
+    // cannot exceed that year's pay: a larger entry is limited to it and
+    // engages `pension.contributionNotSupportedByPay`, as does one entered
+    // for a year before retirement age with no employment income. Null or
+    // absent with a workplace pension engages the UNSUPPORTED
+    // `pension.memberContributionUnrecorded` and deducts nothing; an explicit
+    // zero deducts nothing and engages nothing.
+    const memberBy = people.map(() => 0);
+    let pensionUnrecordedThisRow = false;
+    P.forEach((pp, i) => {
+      if (!alive[i]) return;
+      const person = people[i]!;
+      const pc = person.pensionContribution;
+      if (!(pp.employInc > 0)) {
+        // No pay. After the retirement age that is established and nothing
+        // is said. Before it, an entered contribution cannot be placed.
+        if (
+          pc != null &&
+          Number.isFinite(pc) &&
+          pc > 0 &&
+          ages[i]! < (person.retAge || 999)
+        ) {
+          contributionNotSupportedByPayThisRow = true;
+          pensionDisclosures.add(
+            `${person.firstName || person.id}: a pension contribution is entered for a year before this member's retirement age in which no employment income is recorded. A pension contribution is made from pay. Whether pay is missing from the plan, or the contribution continues during a leave or a disability, cannot be established, so it is not applied.`,
+          );
+        }
+        return;
+      }
+      if (pc == null || !Number.isFinite(pc)) {
+        if (person.pen.amt > 0) {
+          pensionUnrecordedThisRow = true;
+          pensionDisclosures.add(
+            `${person.firstName || person.id}: the plan does not record what this member pays into the workplace pension plan, so spendable cash and tax may be overstated in the working years. Enter the member's annual contribution, or zero if none.`,
+          );
+        }
+        return;
+      }
+      if (!(pc > 0)) return;
+      const wanted = pc * infFac;
+      if (wanted > pp.employInc) {
+        contributionNotSupportedByPayThisRow = true;
+        pensionDisclosures.add(
+          `${person.firstName || person.id}: the pension contribution entered is larger than the employment income in at least one year; the contribution is limited to that year's employment income.`,
+        );
+      }
+      memberBy[i] = Math.min(wanted, pp.employInc);
+      if (memberBy[i]! > 0 && dcppMemberBy[i]! > 0) {
+        pensionDisclosures.add(
+          `${person.firstName || person.id}: a pension contribution is entered on the person and on a defined-contribution pension account. They are treated as two separate contributions and added together, up to the year's employment income. If they describe the same contribution, enter it once.`,
+        );
+      }
+    });
+    /** ITA s.147.2(4) deduction per person: member amounts only, never the employer's. */
+    const rppBy = people.map((_, i) => (alive[i] ? memberBy[i]! + dcppMemberBy[i]! : 0));
+    const pensionEntries: PensionContributionRowEntry[] = [];
+    people.forEach((_, i) => {
+      if (!(memberBy[i]! > 0) && !(dcppMemberBy[i]! > 0) && !(employerBy[i]! > 0)) return;
+      pensionEntries.push({
+        personIndex: i,
+        memberContribution: memberBy[i]!,
+        dcppMemberContribution: dcppMemberBy[i]!,
+        deduction: rppBy[i]!,
+        employerContribution: employerBy[i]!,
+      });
+    });
+    if (rppBy.some((v) => v > 0)) {
+      for (const l of PENSION_CONTRIBUTION_LIMITATIONS) pensionDisclosures.add(l);
+    }
+
     // Per-person fixed (non-discretionary) pieces. Non-registered interest and
     // dividends are taxable but reinvested, so they are income without cash.
     //
@@ -1372,7 +1650,10 @@ export function projection(
           p.schedNonregCash -
           // Issue #129: premiums are withheld from pay, so they never reach
           // spendable cash. Subtracting zero changes nothing for anyone else.
-          (payrollBy[i] ? payrollPremiumTotal(payrollBy[i]!) : 0),
+          (payrollBy[i] ? payrollPremiumTotal(payrollBy[i]!) : 0) -
+          // Issue #149: the member's contribution is withheld from pay, as
+          // premiums are. Zero for anyone without one.
+          memberBy[i]!,
       };
     });
 
@@ -1392,7 +1673,12 @@ export function projection(
     const rrspDeductions = fixed.map((f, i) =>
       alive[i]
         ? (ledgers[i]?.claimRrspDeduction(
-            Math.max(0, f.ordinary - (payrollBy[i] ? enhancedCppDeduction(payrollBy[i]!) : 0)),
+            // Issue #149: the pension deduction (s.8(1)(m), subdivision a) is
+            // taken before the subdivision e claims, so it is removed too.
+            Math.max(
+              0,
+              f.ordinary - (payrollBy[i] ? enhancedCppDeduction(payrollBy[i]!) : 0) - rppBy[i]!,
+            ),
           ) ?? 0)
         : 0,
     );
@@ -1466,6 +1752,8 @@ export function projection(
         rrspDeduction: rrspDeductions[i] ?? 0,
         // Issue #129: explicit premium inputs, supported cases only.
         ...(payrollBy[i] ? { payroll: payrollBy[i] } : {}),
+        // Issue #149: explicit pension deduction, only when there is one.
+        ...(rppBy[i]! > 0 ? { rppDeduction: rppBy[i]! } : {}),
       }));
 
 
@@ -1618,6 +1906,16 @@ export function projection(
     if (payrollSupportedThisRow) rowComponentTracker.engage("payroll.employeePremiumsOntario");
     if (payrollPartYearThisRow) rowComponentTracker.engage("payroll.employeePremiumsPartYear");
     if (deductibleDebtTargeted) rowComponentTracker.engage("debt.interestDeductibility");
+    if (pensionUnrecordedThisRow) {
+      rowComponentTracker.engage("pension.memberContributionUnrecorded");
+    }
+    if (employerRefusedThisRow) rowComponentTracker.engage("pension.employerContributionRefused");
+    if (contributionNotSupportedByPayThisRow) {
+      rowComponentTracker.engage("pension.contributionNotSupportedByPay");
+    }
+    if (contributionAfterConversionThisRow) {
+      rowComponentTracker.engage("pension.contributionAfterConversion");
+    }
     const rowComponents = rowComponentTracker.entries();
     runComponentTracker.merge(rowComponents);
     const ownValidity = validityFromComponents(rowComponents);
@@ -1697,6 +1995,12 @@ export function projection(
             payrollPremiumEntries: payrollEntries,
           }
         : {}),
+      ...(pensionEntries.length > 0
+        ? {
+            pensionContributions: pensionEntries.reduce((t, e) => t + e.memberContribution, 0),
+            pensionContributionEntries: pensionEntries,
+          }
+        : {}),
     });
     if (totalPortfolio > 1) everHadPortfolio = true;
   }
@@ -1718,6 +2022,9 @@ export function projection(
     taxYearDisclosures: taxYearDisclosures.values(),
     nonregDisclosures: [...nonregDisclosures],
     ...(payrollDisclosures.size > 0 ? { payrollDisclosures: [...payrollDisclosures] } : {}),
+    ...(pensionDisclosures.size > 0
+      ? { pensionContributionDisclosures: [...pensionDisclosures] }
+      : {}),
     roomValidationErrors,
 
 
